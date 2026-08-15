@@ -1,0 +1,378 @@
+from __future__ import annotations
+
+import contextlib
+import errno
+import io
+import json
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from finerouter_imagegen.cli import main
+from finerouter_imagegen.client import (
+    FineRouterClient,
+    ImageData,
+    ImageGenerationError,
+    ImageResponse,
+)
+from tests.http_stub import PNG_BYTES
+
+
+class CliTests(unittest.TestCase):
+    def invoke(self, argv: list[str]) -> tuple[int, str, str]:
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            code = main(argv)
+        return code, stdout.getvalue(), stderr.getvalue()
+
+    def test_capabilities(self) -> None:
+        code, stdout, stderr = self.invoke(["capabilities"])
+        self.assertEqual(code, 0, stderr)
+        payload = json.loads(stdout)
+        self.assertIn("edit", payload["operations"])
+        self.assertTrue(payload["inline_mcp_images"])
+
+    def test_generate_dry_run_needs_no_key(self) -> None:
+        code, stdout, stderr = self.invoke(
+            [
+                "generate",
+                "--prompt",
+                "a cat",
+                "--size",
+                "1024x1024",
+                "--out",
+                "cat.png",
+                "--dry-run",
+            ]
+        )
+        self.assertEqual(code, 0, stderr)
+        payload = json.loads(stdout)
+        self.assertTrue(payload["endpoint"].endswith("/v1/images/generations"))
+        self.assertEqual(payload["prompt"], "Primary request: a cat")
+
+    def test_edit_dry_run_lists_inputs(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            image = Path(temporary) / "input.png"
+            image.write_bytes(PNG_BYTES)
+            code, stdout, stderr = self.invoke(
+                [
+                    "edit",
+                    "--prompt",
+                    "change only the background",
+                    "--image",
+                    str(image),
+                    "--size",
+                    "1024x1024",
+                    "--dry-run",
+                ]
+            )
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(json.loads(stdout)["images"], [str(image)])
+
+    def test_batch_dry_run_supports_string_and_object_jobs(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            jobs = Path(temporary) / "jobs.jsonl"
+            jobs.write_text(
+                "a cat\n"
+                '{"prompt":"a dog","out":"dog.png","size":"1024x1024"}\n',
+                encoding="utf-8",
+            )
+            out_dir = Path(temporary) / "out"
+            code, stdout, stderr = self.invoke(
+                [
+                    "generate-batch",
+                    "--input",
+                    str(jobs),
+                    "--out-dir",
+                    str(out_dir),
+                    "--size",
+                    "1024x1024",
+                    "--dry-run",
+                ]
+            )
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(stdout.count('"job"'), 2)
+        self.assertIn("dog.png", stdout)
+
+    def test_invalid_size_returns_error(self) -> None:
+        code, _stdout, stderr = self.invoke(
+            ["generate", "--prompt", "a cat", "--size", "1025x1024", "--dry-run"]
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("multiples of 16", stderr)
+
+    def test_batch_rejects_null_prompt_and_non_string_format(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            for content, expected in (
+                ('{"prompt":null}\n', "must contain a prompt"),
+                ('{"prompt":"cat","output_format":7}\n', "output_format must be a string"),
+                ('{"prompt":"cat","background":[]}\n', "background must be a string"),
+            ):
+                with self.subTest(content=content):
+                    jobs = Path(temporary) / "jobs.jsonl"
+                    jobs.write_text(content, encoding="utf-8")
+                    code, _stdout, stderr = self.invoke(
+                        [
+                            "generate-batch",
+                            "--input",
+                            str(jobs),
+                            "--out-dir",
+                            str(Path(temporary) / "out"),
+                            "--dry-run",
+                        ]
+                    )
+                    self.assertEqual(code, 1)
+                    self.assertIn(expected, stderr)
+
+    def test_batch_fail_fast_reports_started_jobs_and_skips_new_jobs(self) -> None:
+        class FakeClient:
+            def __init__(self) -> None:
+                self.validator = FineRouterClient(api_key="test")
+                self.api_key_source = "argument"
+
+            def endpoint(self, operation: str) -> str:
+                return self.validator.endpoint(operation)
+
+            def build_generate_payload(self, **request: object) -> dict[str, object]:
+                return self.validator.build_generate_payload(**request)  # type: ignore[arg-type]
+
+            def generate(self, **request: object) -> ImageResponse:
+                prompt = str(request["prompt"])
+                if "fail first" in prompt:
+                    raise ImageGenerationError("planned failure")
+                time.sleep(0.05)
+                return ImageResponse(
+                    images=[
+                        ImageData(
+                            data=PNG_BYTES,
+                            mime_type="image/png",
+                            extension="png",
+                        )
+                    ],
+                    model="gpt-image-2",
+                )
+
+        with tempfile.TemporaryDirectory() as temporary:
+            jobs = Path(temporary) / "jobs.jsonl"
+            jobs.write_text("fail first\nok in flight\nmust be skipped\n", encoding="utf-8")
+            with mock.patch("finerouter_imagegen.cli._client", return_value=FakeClient()):
+                code, stdout, stderr = self.invoke(
+                    [
+                        "generate-batch",
+                        "--input",
+                        str(jobs),
+                        "--out-dir",
+                        str(Path(temporary) / "out"),
+                        "--size",
+                        "1024x1024",
+                        "--concurrency",
+                        "2",
+                        "--fail-fast",
+                    ]
+                )
+        self.assertEqual(code, 1)
+        self.assertIn("job=1 status=error", stderr)
+        self.assertIn("job=2 status=ok", stdout)
+        self.assertIn('"skipped_jobs"', stdout)
+        self.assertIn("3", stdout)
+
+    def test_existing_output_fails_before_provider_call(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "cat.png"
+            output.write_bytes(PNG_BYTES)
+            with mock.patch.object(FineRouterClient, "generate") as generate:
+                code, _stdout, stderr = self.invoke(
+                    [
+                        "generate",
+                        "--prompt",
+                        "a cat",
+                        "--size",
+                        "1024x1024",
+                        "--out",
+                        str(output),
+                    ]
+                )
+            self.assertEqual(code, 1)
+            self.assertIn("output already exists", stderr)
+            generate.assert_not_called()
+
+    def test_invalid_output_parent_fails_before_provider_call(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            parent = Path(temporary) / "not-a-directory"
+            parent.write_text("occupied", encoding="utf-8")
+            with mock.patch.object(FineRouterClient, "generate") as generate:
+                code, _stdout, stderr = self.invoke(
+                    [
+                        "generate",
+                        "--prompt",
+                        "a cat",
+                        "--out",
+                        str(parent / "cat.png"),
+                    ]
+                )
+            self.assertEqual(code, 1)
+            self.assertIn("output parent is not a directory", stderr)
+            generate.assert_not_called()
+
+    def test_dangling_output_symlink_fails_before_provider_call(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "cat.png"
+            try:
+                output.symlink_to(Path(temporary) / "missing.png")
+            except OSError as exc:
+                self.skipTest(f"symbolic links are unavailable: {exc}")
+            with mock.patch.object(FineRouterClient, "generate") as generate:
+                code, _stdout, stderr = self.invoke(
+                    [
+                        "generate",
+                        "--prompt",
+                        "a cat",
+                        "--out",
+                        str(output),
+                    ]
+                )
+            self.assertEqual(code, 1)
+            self.assertIn("output already exists", stderr)
+            generate.assert_not_called()
+
+    def test_unsupported_atomic_publish_fails_before_provider_call(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            with (
+                mock.patch(
+                    "finerouter_imagegen.outputs.os.link",
+                    side_effect=OSError(errno.ENOTSUP, "hard links unsupported"),
+                ),
+                mock.patch.object(FineRouterClient, "generate") as generate,
+            ):
+                code, _stdout, stderr = self.invoke(
+                    [
+                        "generate",
+                        "--prompt",
+                        "a cat",
+                        "--out",
+                        str(Path(temporary) / "cat.png"),
+                    ]
+                )
+            self.assertEqual(code, 1)
+            self.assertIn("does not support atomic publishing", stderr)
+            generate.assert_not_called()
+
+    def test_unwritable_output_parent_fails_before_provider_call(self) -> None:
+        original_open = Path.open
+
+        def deny_probe(path: Path, *args: object, **kwargs: object) -> object:
+            if path.name.startswith(".finerouter-imagegen-probe-"):
+                raise PermissionError(errno.EACCES, "permission denied")
+            return original_open(path, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as temporary:
+            with (
+                mock.patch.object(Path, "open", deny_probe),
+                mock.patch.object(FineRouterClient, "generate") as generate,
+            ):
+                code, _stdout, stderr = self.invoke(
+                    [
+                        "generate",
+                        "--prompt",
+                        "a cat",
+                        "--out",
+                        str(Path(temporary) / "cat.png"),
+                    ]
+                )
+            self.assertEqual(code, 1)
+            self.assertIn("output parent is not writable", stderr)
+            generate.assert_not_called()
+
+    def test_force_rejects_directory_target_before_provider_call(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            output_dir = Path(temporary) / "out"
+            (output_dir / "image_1.png").mkdir(parents=True)
+            with mock.patch.object(FineRouterClient, "generate") as generate:
+                code, _stdout, stderr = self.invoke(
+                    [
+                        "generate",
+                        "--prompt",
+                        "a cat",
+                        "--out-dir",
+                        str(output_dir),
+                        "--force",
+                    ]
+                )
+            self.assertEqual(code, 1)
+            self.assertIn("non-regular output", stderr)
+            generate.assert_not_called()
+
+    def test_batch_downscale_collision_fails_before_provider_call(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            jobs = Path(temporary) / "jobs.jsonl"
+            jobs.write_text(
+                '{"prompt":"cat","out":"cat"}\n'
+                '{"prompt":"dog","out":"cat-web"}\n',
+                encoding="utf-8",
+            )
+            with mock.patch.object(FineRouterClient, "generate") as generate:
+                code, _stdout, stderr = self.invoke(
+                    [
+                        "generate-batch",
+                        "--input",
+                        str(jobs),
+                        "--out-dir",
+                        str(Path(temporary) / "out"),
+                        "--downscale-max-dim",
+                        "512",
+                    ]
+                )
+            self.assertEqual(code, 1)
+            self.assertIn("same output", stderr)
+            generate.assert_not_called()
+
+    def test_batch_case_collision_fails_before_provider_call_on_macos(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            jobs = Path(temporary) / "jobs.jsonl"
+            jobs.write_text(
+                '{"prompt":"cat","out":"Cat"}\n'
+                '{"prompt":"dog","out":"cat"}\n',
+                encoding="utf-8",
+            )
+            with (
+                mock.patch("finerouter_imagegen.cli.sys.platform", "darwin"),
+                mock.patch.object(FineRouterClient, "generate") as generate,
+            ):
+                code, _stdout, stderr = self.invoke(
+                    [
+                        "generate-batch",
+                        "--input",
+                        str(jobs),
+                        "--out-dir",
+                        str(Path(temporary) / "out"),
+                    ]
+                )
+            self.assertEqual(code, 1)
+            self.assertIn("same output", stderr)
+            generate.assert_not_called()
+
+    def test_empty_downscale_suffix_fails_before_provider_call(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            with mock.patch.object(FineRouterClient, "generate") as generate:
+                code, _stdout, stderr = self.invoke(
+                    [
+                        "generate",
+                        "--prompt",
+                        "a cat",
+                        "--out",
+                        str(Path(temporary) / "cat.png"),
+                        "--downscale-max-dim",
+                        "512",
+                        "--downscale-suffix",
+                        "",
+                    ]
+                )
+            self.assertEqual(code, 1)
+            self.assertIn("must not be empty", stderr)
+            generate.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()
