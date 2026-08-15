@@ -17,8 +17,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Renamed the project and its user-facing commands to router-imagegen.
-- Document the complete migration from the legacy package, skill link, and MCP
-  registration.
 - Resolve image API configuration from the provider selected in the base Codex
   user configuration instead of assuming a specific provider.
 - Accept provider-specific image model names and PNG masks for PNG, JPEG, or

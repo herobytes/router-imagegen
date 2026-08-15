@@ -129,44 +129,6 @@ if (Test-Path -LiteralPath $SkillLink) {
 & ".\.venv\Scripts\python.exe" -m pip install -e .
 ```
 
-### 从旧项目名迁移
-
-Python 会把重命名前后的项目视为两个独立 distribution。复用旧 `.venv` 时，先卸载
-旧包，再安装新包；否则会残留失效的旧命令。
-
-macOS / Linux：
-
-```bash
-.venv/bin/python -m pip uninstall -y finerouter-imagegen
-.venv/bin/python -m pip install -e .
-old_skill="$HOME/.agents/skills/finerouter-imagegen"
-if [ -L "$old_skill" ]; then
-  unlink "$old_skill"
-fi
-```
-
-Windows PowerShell：
-
-```powershell
-& ".\.venv\Scripts\python.exe" -m pip uninstall -y finerouter-imagegen
-& ".\.venv\Scripts\python.exe" -m pip install -e .
-$OldSkill = "$HOME\.agents\skills\finerouter-imagegen"
-if ((Test-Path -LiteralPath $OldSkill) -and
-    (Get-Item -LiteralPath $OldSkill -Force).LinkType) {
-  Remove-Item -LiteralPath $OldSkill
-}
-```
-
-这些命令只自动移除旧的链接。若旧路径是普通目录，不要直接删除；先检查并备份其中
-属于用户的文件。
-
-还必须编辑用户级 `config.toml`，删除旧的
-`[mcp_servers.finerouter_image]` 整个 table（从该标题到下一个 TOML table 之前的
-所有字段），再按下文添加 `[mcp_servers.router_image]`。不要同时保留新旧两个 MCP
-注册；旧注册会继续尝试启动已移除的 `finerouter_imagegen.mcp_server`，导致 Codex
-重启后报告启动失败或出现重复工具。删除时只改这个 MCP table，不要误删
-`model_providers` 中仍在使用的 provider 配置。
-
 ## 配置当前 Provider
 
 编辑用户级配置文件：
