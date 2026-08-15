@@ -11,9 +11,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from finerouter_imagegen.cli import main
-from finerouter_imagegen.client import (
-    FineRouterClient,
+from router_imagegen.cli import main
+from router_imagegen.client import (
+    RouterImageClient,
     ImageData,
     ImageGenerationError,
     ImageResponse,
@@ -48,7 +48,7 @@ class CliTests(unittest.TestCase):
         payload = json.loads(stdout)
         self.assertIn("edit", payload["operations"])
         self.assertTrue(payload["inline_mcp_images"])
-        self.assertEqual(payload["provider"], "finerouter")
+        self.assertEqual(payload["provider"], "primary_router")
         self.assertNotIn("cli-test-secret", stdout)
 
     def test_generate_dry_run_uses_codex_provider_without_request(self) -> None:
@@ -67,7 +67,9 @@ class CliTests(unittest.TestCase):
         self.assertEqual(code, 0, stderr)
         payload = json.loads(stdout)
         self.assertTrue(payload["endpoint"].endswith("/v1/images/generations"))
+        self.assertEqual(payload["provider"], "primary_router")
         self.assertEqual(payload["prompt"], "Primary request: a cat")
+        self.assertNotIn("cli-test-secret", stdout)
 
     def test_edit_dry_run_lists_inputs(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -148,7 +150,7 @@ class CliTests(unittest.TestCase):
 
         class FakeClient:
             def __init__(self) -> None:
-                self.validator = FineRouterClient(codex_config=config_path)
+                self.validator = RouterImageClient(codex_config=config_path)
                 self.api_key_source = self.validator.api_key_source
 
             def endpoint(self, operation: str) -> str:
@@ -176,7 +178,7 @@ class CliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             jobs = Path(temporary) / "jobs.jsonl"
             jobs.write_text("fail first\nok in flight\nmust be skipped\n", encoding="utf-8")
-            with mock.patch("finerouter_imagegen.cli._client", return_value=FakeClient()):
+            with mock.patch("router_imagegen.cli._client", return_value=FakeClient()):
                 code, stdout, stderr = self.invoke(
                     [
                         "generate-batch",
@@ -201,7 +203,7 @@ class CliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             output = Path(temporary) / "cat.png"
             output.write_bytes(PNG_BYTES)
-            with mock.patch.object(FineRouterClient, "generate") as generate:
+            with mock.patch.object(RouterImageClient, "generate") as generate:
                 code, _stdout, stderr = self.invoke(
                     [
                         "generate",
@@ -221,7 +223,7 @@ class CliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             parent = Path(temporary) / "not-a-directory"
             parent.write_text("occupied", encoding="utf-8")
-            with mock.patch.object(FineRouterClient, "generate") as generate:
+            with mock.patch.object(RouterImageClient, "generate") as generate:
                 code, _stdout, stderr = self.invoke(
                     [
                         "generate",
@@ -242,7 +244,7 @@ class CliTests(unittest.TestCase):
                 output.symlink_to(Path(temporary) / "missing.png")
             except OSError as exc:
                 self.skipTest(f"symbolic links are unavailable: {exc}")
-            with mock.patch.object(FineRouterClient, "generate") as generate:
+            with mock.patch.object(RouterImageClient, "generate") as generate:
                 code, _stdout, stderr = self.invoke(
                     [
                         "generate",
@@ -260,10 +262,10 @@ class CliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             with (
                 mock.patch(
-                    "finerouter_imagegen.outputs.os.link",
+                    "router_imagegen.outputs.os.link",
                     side_effect=OSError(errno.ENOTSUP, "hard links unsupported"),
                 ),
-                mock.patch.object(FineRouterClient, "generate") as generate,
+                mock.patch.object(RouterImageClient, "generate") as generate,
             ):
                 code, _stdout, stderr = self.invoke(
                     [
@@ -282,14 +284,14 @@ class CliTests(unittest.TestCase):
         original_open = Path.open
 
         def deny_probe(path: Path, *args: object, **kwargs: object) -> object:
-            if path.name.startswith(".finerouter-imagegen-probe-"):
+            if path.name.startswith(".router-imagegen-probe-"):
                 raise PermissionError(errno.EACCES, "permission denied")
             return original_open(path, *args, **kwargs)
 
         with tempfile.TemporaryDirectory() as temporary:
             with (
                 mock.patch.object(Path, "open", deny_probe),
-                mock.patch.object(FineRouterClient, "generate") as generate,
+                mock.patch.object(RouterImageClient, "generate") as generate,
             ):
                 code, _stdout, stderr = self.invoke(
                     [
@@ -308,7 +310,7 @@ class CliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             output_dir = Path(temporary) / "out"
             (output_dir / "image_1.png").mkdir(parents=True)
-            with mock.patch.object(FineRouterClient, "generate") as generate:
+            with mock.patch.object(RouterImageClient, "generate") as generate:
                 code, _stdout, stderr = self.invoke(
                     [
                         "generate",
@@ -331,7 +333,7 @@ class CliTests(unittest.TestCase):
                 '{"prompt":"dog","out":"cat-web"}\n',
                 encoding="utf-8",
             )
-            with mock.patch.object(FineRouterClient, "generate") as generate:
+            with mock.patch.object(RouterImageClient, "generate") as generate:
                 code, _stdout, stderr = self.invoke(
                     [
                         "generate-batch",
@@ -356,8 +358,8 @@ class CliTests(unittest.TestCase):
                 encoding="utf-8",
             )
             with (
-                mock.patch("finerouter_imagegen.cli.sys.platform", "darwin"),
-                mock.patch.object(FineRouterClient, "generate") as generate,
+                mock.patch("router_imagegen.cli.sys.platform", "darwin"),
+                mock.patch.object(RouterImageClient, "generate") as generate,
             ):
                 code, _stdout, stderr = self.invoke(
                     [
@@ -374,7 +376,7 @@ class CliTests(unittest.TestCase):
 
     def test_empty_downscale_suffix_fails_before_provider_call(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
-            with mock.patch.object(FineRouterClient, "generate") as generate:
+            with mock.patch.object(RouterImageClient, "generate") as generate:
                 code, _stdout, stderr = self.invoke(
                     [
                         "generate",

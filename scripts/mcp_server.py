@@ -10,7 +10,7 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
-from finerouter_imagegen.mcp_server import main  # noqa: E402
+from router_imagegen.mcp_server import main  # noqa: E402
 
 
 if __name__ == "__main__":

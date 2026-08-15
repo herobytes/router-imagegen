@@ -1,4 +1,4 @@
-"""OpenAI-compatible image HTTP client for FineRouter."""
+"""OpenAI-compatible image HTTP client for the active Codex provider."""
 
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ from .validation import (
 )
 
 
-USER_AGENT = "finerouter-imagegen/0.2.0"
+USER_AGENT = "router-imagegen/0.3.0"
 FILE_CHUNK_SIZE = 1024 * 1024
 MAX_RESPONSE_BODY_BYTES = 128 * 1024 * 1024
 MAX_ERROR_BODY_BYTES = 1024 * 1024
@@ -102,8 +102,6 @@ def normalize_base_url(value: str) -> str:
     if parsed.scheme == "http" and not _is_loopback_host(parsed.hostname):
         raise ValueError("provider base_url must use HTTPS except for loopback testing")
     path = parsed.path.rstrip("/")
-    if not path.endswith("/v1") and path != "/v1":
-        path = f"{path}/v1" if path else "/v1"
     return urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, path, "", ""))
 
 
@@ -126,7 +124,7 @@ class MultipartBody:
         fields: list[tuple[str, str]],
         files: list[tuple[str, Path]],
     ) -> None:
-        self.boundary = "----finerouter-imagegen-" + secrets.token_hex(16)
+        self.boundary = "----router-imagegen-" + secrets.token_hex(16)
         self._parts: list[bytes | Path] = []
 
         for name, value in fields:
@@ -178,8 +176,8 @@ def encode_multipart(
     return body, f"multipart/form-data; boundary={body.boundary}"
 
 
-class FineRouterClient:
-    """Synchronous FineRouter client with bounded retries."""
+class RouterImageClient:
+    """Image client for the provider selected in the base Codex user config."""
 
     def __init__(
         self,
@@ -196,13 +194,13 @@ class FineRouterClient:
         self.base_url = normalize_base_url(provider.base_url)
         self.timeout = _positive_float(
             timeout,
-            os.getenv("FINEROUTER_IMAGE_TIMEOUT"),
+            os.getenv("ROUTER_IMAGE_TIMEOUT"),
             DEFAULT_TIMEOUT,
             "timeout",
         )
         self.max_attempts = _bounded_int(
             max_attempts,
-            os.getenv("FINEROUTER_IMAGE_MAX_ATTEMPTS"),
+            os.getenv("ROUTER_IMAGE_MAX_ATTEMPTS"),
             DEFAULT_MAX_ATTEMPTS,
             "max_attempts",
             1,
@@ -346,12 +344,14 @@ class FineRouterClient:
         content_type: str,
     ) -> tuple[dict[str, Any], Message]:
         if not self.api_key:
-            raise ImageGenerationError("the active Codex provider has no bearer credential")
+            raise ImageGenerationError(
+                "the configured Codex provider has no bearer credential"
+            )
         headers = {
             "Authorization": f"Bearer {self.api_key}",
             "Accept": "application/json",
             "Content-Type": content_type,
-            "Idempotency-Key": f"finerouter-imagegen-{secrets.token_hex(16)}",
+            "Idempotency-Key": f"router-imagegen-{secrets.token_hex(16)}",
             "User-Agent": USER_AGENT,
         }
         if isinstance(body, MultipartBody):
@@ -372,19 +372,21 @@ class FineRouterClient:
                     raw = _read_limited(
                         response,
                         MAX_RESPONSE_BODY_BYTES,
-                        "FineRouter response",
+                        "provider response",
                     )
                     return _decode_json(raw, response.headers), response.headers
             except urllib.error.HTTPError as exc:
                 if 300 <= exc.code < 400:
                     raise ImageGenerationError(
-                        "FineRouter returned a redirect; refusing to forward API "
+                        "provider returned a redirect; refusing to forward API "
                         "credentials to another URL",
                         status=exc.code,
                         request_id=_request_id(exc.headers),
                     ) from None
                 try:
-                    raw = _read_limited(exc, MAX_ERROR_BODY_BYTES, "FineRouter error response")
+                    raw = _read_limited(
+                        exc, MAX_ERROR_BODY_BYTES, "provider error response"
+                    )
                 except ImageGenerationError:
                     raw = b""
                 request_id = _request_id(exc.headers)
@@ -397,17 +399,17 @@ class FineRouterClient:
                     status=error.status,
                     request_id=error.request_id,
                 ) from None
-            except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
                 last_error = exc
                 if attempt < self.max_attempts:
                     time.sleep(min(60.0, 2.0**attempt))
                     continue
                 reason = getattr(exc, "reason", exc)
                 raise ImageGenerationError(
-                    self._redact(f"FineRouter request failed: {reason}")
-                ) from exc
+                    self._redact(f"provider request failed: {reason}")
+                ) from None
         raise ImageGenerationError(
-            self._redact(f"FineRouter request failed: {last_error}")
+            self._redact(f"provider request failed: {last_error}")
         )
 
     def _parse_image_response(
@@ -425,12 +427,12 @@ class FineRouterClient:
         items = payload.get("data")
         if not isinstance(items, list) or not items:
             raise ImageGenerationError(
-                "FineRouter response did not include a non-empty data array",
+                "provider response did not include a non-empty data array",
                 request_id=_request_id(headers),
             )
         if len(items) > MAX_RETURNED_IMAGES:
             raise ImageGenerationError(
-                f"FineRouter response exceeded the {MAX_RETURNED_IMAGES}-image limit",
+                f"provider response exceeded the {MAX_RETURNED_IMAGES}-image limit",
                 request_id=_request_id(headers),
             )
 
@@ -453,7 +455,7 @@ class FineRouterClient:
             decoded_bytes += len(raw)
             if decoded_bytes > MAX_DECODED_IMAGE_BYTES:
                 raise ImageGenerationError(
-                    "FineRouter response images exceeded the 96MB decoded limit"
+                    "provider response images exceeded the 96MB decoded limit"
                 )
             try:
                 info = inspect_image_bytes(raw, f"image result {index}")
@@ -540,18 +542,18 @@ def _decode_json(raw: bytes, headers: Message) -> dict[str, Any]:
         payload = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise ImageGenerationError(
-            "FineRouter returned a non-JSON response", request_id=_request_id(headers)
+            "provider returned a non-JSON response", request_id=_request_id(headers)
         ) from exc
     if not isinstance(payload, dict):
         raise ImageGenerationError(
-            "FineRouter returned a JSON value that is not an object",
+            "provider returned a JSON value that is not an object",
             request_id=_request_id(headers),
         )
     return payload
 
 
 def _http_error(status: int, raw: bytes, request_id: str | None) -> ImageGenerationError:
-    message = f"FineRouter returned HTTP {status}"
+    message = f"provider returned HTTP {status}"
     try:
         payload = json.loads(raw.decode("utf-8"))
         if isinstance(payload, dict) and payload.get("error"):

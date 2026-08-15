@@ -54,7 +54,7 @@ Image 3: product to composite into Image 1.
 ```
 
 Explain placement, scale, perspective, lighting, and which input controls the
-final crop. FineRouter's edits endpoint accepts up to sixteen inputs.
+final crop. The edit workflow accepts up to sixteen inputs.
 
 ## Edit invariants
 

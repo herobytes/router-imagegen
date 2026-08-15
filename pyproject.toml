@@ -3,11 +3,24 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "finerouter-imagegen"
-version = "0.2.0"
-description = "FineRouter image generation and editing for Codex skills, CLI, and MCP"
-readme = "README.md"
+name = "router-imagegen"
+version = "0.3.0"
+description = "Provider-routed image generation and editing for Codex skills, CLI, and MCP"
+readme = { file = "README.md", content-type = "text/markdown" }
+license = { file = "LICENSE" }
 requires-python = ">=3.10"
+keywords = ["codex", "image-generation", "mcp", "openai-compatible"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Multimedia :: Graphics",
+]
 dependencies = [
   "mcp>=1.29,<2",
   "Pillow>=10,<13",
@@ -18,8 +31,8 @@ dependencies = [
 dev = ["PyYAML>=6,<7"]
 
 [project.scripts]
-finerouter-imagegen = "finerouter_imagegen.cli:main"
-finerouter-imagegen-mcp = "finerouter_imagegen.mcp_server:main"
+router-imagegen = "router_imagegen.cli:main"
+router-imagegen-mcp = "router_imagegen.mcp_server:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

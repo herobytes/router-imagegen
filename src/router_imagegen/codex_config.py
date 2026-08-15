@@ -14,12 +14,12 @@ except ModuleNotFoundError:  # pragma: no cover - Python 3.10 compatibility
 
 
 class CodexProviderConfigError(RuntimeError):
-    """Raised when the active Codex provider cannot supply image API auth."""
+    """Raised when the base user config cannot supply image API routing."""
 
 
 @dataclass(frozen=True, repr=False)
 class CodexProviderConfig:
-    """The provider fields needed by the standalone FineRouter image client."""
+    """Provider fields needed by the standalone image client."""
 
     provider_id: str
     base_url: str
@@ -49,7 +49,7 @@ def load_codex_provider_config(
     *,
     environment: Mapping[str, str] | None = None,
 ) -> CodexProviderConfig:
-    """Load the selected custom provider without exposing credential values."""
+    """Load the custom provider selected in the base Codex user config."""
 
     environ = os.environ if environment is None else environment
     path = (
@@ -68,12 +68,15 @@ def load_codex_provider_config(
             f"Codex config file could not be read as TOML: {path}"
         ) from None
 
-    provider_id = config.get("model_provider", "openai")
-    if not isinstance(provider_id, str) or not provider_id.strip():
+    provider_id = config.get("model_provider")
+    if not isinstance(provider_id, str) or not provider_id:
         raise CodexProviderConfigError(
-            "Codex config model_provider must be a non-empty string"
+            "Codex config must define model_provider as a non-empty string"
         )
-    provider_id = provider_id.strip()
+    if provider_id != provider_id.strip():
+        raise CodexProviderConfigError(
+            "Codex config model_provider must not contain surrounding whitespace"
+        )
 
     providers = config.get("model_providers")
     if not isinstance(providers, dict):
@@ -117,12 +120,17 @@ def _resolve_bearer_token(
 
     if "experimental_bearer_token" in provider:
         token = provider["experimental_bearer_token"]
-        if not isinstance(token, str) or not token.strip():
+        if not isinstance(token, str) or not token:
             raise CodexProviderConfigError(
                 f"Codex provider {provider_id!r} experimental_bearer_token must "
                 "be a non-empty string"
             )
-        return token.strip(), f"{prefix}.experimental_bearer_token"
+        if not token.isascii() or any(not 0x21 <= ord(char) <= 0x7E for char in token):
+            raise CodexProviderConfigError(
+                f"Codex provider {provider_id!r} experimental_bearer_token must "
+                "contain only visible ASCII characters without whitespace"
+            )
+        return token, f"{prefix}.experimental_bearer_token"
 
     if "auth" in provider:
         raise CodexProviderConfigError(

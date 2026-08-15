@@ -5,8 +5,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from finerouter_imagegen.client import ImageData, ImageResponse
-from finerouter_imagegen.outputs import build_output_paths, save_response
+from router_imagegen.client import ImageData, ImageResponse
+from router_imagegen.outputs import build_output_paths, save_response
 
 
 def response() -> ImageResponse:

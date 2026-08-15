@@ -20,11 +20,11 @@ ConflictMode = Literal["error", "overwrite", "version"]
 
 
 def default_mcp_output_dir() -> Path:
-    configured = os.getenv("FINEROUTER_IMAGE_OUTPUT_DIR")
+    configured = os.getenv("ROUTER_IMAGE_OUTPUT_DIR")
     if configured:
         return Path(configured).expanduser()
     codex_home = Path(os.getenv("CODEX_HOME", str(Path.home() / ".codex"))).expanduser()
-    return codex_home / "generated_images" / "finerouter-imagegen"
+    return codex_home / "generated_images" / "router-imagegen"
 
 
 def slugify(value: str, *, limit: int = 48) -> str:
@@ -157,8 +157,8 @@ def prepare_output_paths(
 
 def _probe_output_parent(parent: Path, *, replace: bool) -> None:
     token = f"{os.getpid()}-{secrets.token_hex(8)}"
-    source = parent / f".finerouter-imagegen-probe-{token}.tmp"
-    published = parent / f".finerouter-imagegen-probe-{token}.publish"
+    source = parent / f".router-imagegen-probe-{token}.tmp"
+    published = parent / f".router-imagegen-probe-{token}.publish"
     failure: OSError | None = None
     try:
         with source.open("xb") as handle:

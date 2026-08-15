@@ -6,8 +6,8 @@ from pathlib import Path
 
 from PIL import Image
 
-from finerouter_imagegen.prompting import augment_prompt
-from finerouter_imagegen.validation import (
+from router_imagegen.prompting import augment_prompt
+from router_imagegen.validation import (
     normalize_output_format,
     validate_input_images,
     validate_request_options,
@@ -82,6 +82,18 @@ class ValidationTests(unittest.TestCase):
             input_fidelity="high",
         )
 
+    def test_accepts_provider_specific_model_and_size(self) -> None:
+        validate_request_options(
+            model="flux-1.1-pro",
+            n=1,
+            size="1280x720",
+            quality="medium",
+            background=None,
+            output_format="png",
+            output_compression=None,
+            moderation=None,
+        )
+
     def test_rejects_output_compression_for_png(self) -> None:
         with self.assertRaisesRegex(ValueError, "only supported for jpeg or webp"):
             validate_request_options(
@@ -124,6 +136,10 @@ class ValidationTests(unittest.TestCase):
             Image.new("RGBA", (32, 32), (255, 0, 0, 255)).save(first)
             Image.new("RGBA", (32, 32), (255, 255, 255, 0)).save(mask)
             self.assertEqual(validate_input_images([first], mask), [first])
+
+            jpeg = Path(temporary) / "first.jpg"
+            Image.new("RGB", (32, 32), "red").save(jpeg)
+            self.assertEqual(validate_input_images([jpeg], mask), [jpeg])
 
             Image.new("RGB", (32, 32), "white").save(mask)
             with self.assertRaisesRegex(ValueError, "alpha channel"):

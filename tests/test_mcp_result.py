@@ -4,11 +4,11 @@ import unittest
 from pathlib import Path
 
 try:
-    from finerouter_imagegen.mcp_server import _tool_result
+    from router_imagegen.mcp_server import _tool_result
 except ImportError:
     _tool_result = None
 
-from finerouter_imagegen.client import ImageData, ImageResponse
+from router_imagegen.client import ImageData, ImageResponse
 
 
 @unittest.skipIf(_tool_result is None, "mcp dependency is not installed")

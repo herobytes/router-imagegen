@@ -7,9 +7,9 @@ from pathlib import Path
 def write_codex_config(
     codex_home: str | Path,
     *,
-    base_url: str = "https://api.finerouter.com/v1",
+    base_url: str = "https://images.example/v1",
     token: str = "test-key",
-    provider_id: str = "finerouter",
+    provider_id: str = "primary_router",
 ) -> Path:
     home = Path(codex_home)
     home.mkdir(parents=True, exist_ok=True)
@@ -20,7 +20,7 @@ def write_codex_config(
                 f"model_provider = {json.dumps(provider_id)}",
                 "",
                 f"[model_providers.{provider_id}]",
-                'name = "FineRouter"',
+                'name = "Test Provider"',
                 f"base_url = {json.dumps(base_url)}",
                 'wire_api = "responses"',
                 "requires_openai_auth = true",

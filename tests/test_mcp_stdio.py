@@ -37,7 +37,7 @@ class McpStdioTests(unittest.TestCase):
             environment = mcp_environment(codex_home)
             parameters = StdioServerParameters(
                 command=sys.executable,
-                args=["-m", "finerouter_imagegen.mcp_server"],
+                args=["-m", "router_imagegen.mcp_server"],
                 env=environment,
             )
             async with stdio_client(parameters) as (read_stream, write_stream):
@@ -68,7 +68,7 @@ class McpStdioTests(unittest.TestCase):
             environment = mcp_environment(codex_home)
             parameters = StdioServerParameters(
                 command=sys.executable,
-                args=["-m", "finerouter_imagegen.mcp_server"],
+                args=["-m", "router_imagegen.mcp_server"],
                 env=environment,
             )
             async with stdio_client(parameters) as (read_stream, write_stream):
@@ -93,7 +93,7 @@ class McpStdioTests(unittest.TestCase):
             config.write_text(
                 'model_provider = "missing"\n'
                 '[model_providers.other]\n'
-                'base_url = "https://api.finerouter.com/v1"\n'
+                'base_url = "https://images.example/v1"\n'
                 'experimental_bearer_token = "must-not-leak"\n',
                 encoding="utf-8",
             )
@@ -104,7 +104,7 @@ class McpStdioTests(unittest.TestCase):
             environment = mcp_environment(codex_home)
             parameters = StdioServerParameters(
                 command=sys.executable,
-                args=["-m", "finerouter_imagegen.mcp_server"],
+                args=["-m", "router_imagegen.mcp_server"],
                 env=environment,
             )
             async with stdio_client(parameters) as (read_stream, write_stream):
@@ -141,7 +141,7 @@ class McpStdioTests(unittest.TestCase):
             environment = mcp_environment(codex_home)
             parameters = StdioServerParameters(
                 command=sys.executable,
-                args=["-m", "finerouter_imagegen.mcp_server"],
+                args=["-m", "router_imagegen.mcp_server"],
                 env=environment,
             )
             async with stdio_client(parameters) as (read_stream, write_stream):

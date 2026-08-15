@@ -1,4 +1,4 @@
-"""Command-line interface for FineRouter image generation."""
+"""Command-line interface for provider-routed image generation."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ import unicodedata
 from pathlib import Path
 from typing import Any
 
-from .client import FineRouterClient, ImageGenerationError
+from .client import RouterImageClient, ImageGenerationError
 from .outputs import (
     build_output_paths,
     prepare_output_paths,
@@ -32,7 +32,7 @@ from .validation import (
 )
 
 
-DEFAULT_OUTPUT_PATH = "output/imagegen/output.png"
+DEFAULT_OUTPUT_PATH = "output/router-imagegen/output.png"
 DEFAULT_CONCURRENCY = 5
 
 REQUEST_FIELDS = (
@@ -49,8 +49,12 @@ REQUEST_FIELDS = (
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="finerouter-imagegen",
-        description="Generate or edit images through FineRouter's OpenAI-compatible API.",
+        prog="router-imagegen",
+        description=(
+            "Generate or edit images through the provider selected in the base "
+            "Codex user configuration using an "
+            "OpenAI-compatible Image API."
+        ),
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
@@ -87,7 +91,7 @@ def _add_common_arguments(parser: argparse.ArgumentParser, *, include_prompt: bo
         prompt_group.add_argument("--prompt")
         prompt_group.add_argument("--prompt-file")
     parser.add_argument(
-        "--model", default=os.getenv("FINEROUTER_IMAGE_MODEL", DEFAULT_MODEL)
+        "--model", default=os.getenv("ROUTER_IMAGE_MODEL", DEFAULT_MODEL)
     )
     parser.add_argument("--n", type=int, default=1)
     parser.add_argument("--size", default=DEFAULT_SIZE)
@@ -126,8 +130,8 @@ def _add_common_arguments(parser: argparse.ArgumentParser, *, include_prompt: bo
     parser.add_argument("--negative")
 
 
-def _client(args: argparse.Namespace) -> FineRouterClient:
-    return FineRouterClient(
+def _client(args: argparse.Namespace) -> RouterImageClient:
+    return RouterImageClient(
         timeout=args.timeout,
         max_attempts=args.max_attempts,
     )
@@ -186,6 +190,7 @@ def _run_generate(args: argparse.Namespace) -> int:
         _print_json(
             {
                 "endpoint": client.endpoint("generations"),
+                "provider": client.provider_id,
                 "credential_source": client.api_key_source,
                 "outputs": [str(path) for path in paths],
                 **payload,
@@ -225,6 +230,7 @@ def _run_edit(args: argparse.Namespace) -> int:
         _print_json(
             {
                 "endpoint": client.endpoint("edits"),
+                "provider": client.provider_id,
                 "content_type": content_type.split(";", 1)[0],
                 "credential_source": client.api_key_source,
                 "outputs": [str(path) for path in paths],
@@ -302,6 +308,7 @@ def _run_batch(args: argparse.Namespace) -> int:
             _print_json(
                 {
                     "endpoint": client.endpoint("generations"),
+                    "provider": client.provider_id,
                     "job": index,
                     "credential_source": client.api_key_source,
                     "outputs": [str(path) for path in paths],
@@ -372,7 +379,7 @@ def _run_batch(args: argparse.Namespace) -> int:
 
 
 def _run_capabilities(_args: argparse.Namespace) -> int:
-    client = FineRouterClient()
+    client = RouterImageClient()
     _print_json(
         {
             "operations": ["generate", "edit", "generate-batch"],

@@ -1,0 +1,119 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.os }} / Python ${{ matrix.python-version }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            python-version: "3.10"
+          - os: ubuntu-latest
+            python-version: "3.11"
+          - os: ubuntu-latest
+            python-version: "3.12"
+          - os: ubuntu-latest
+            python-version: "3.13"
+          - os: macos-latest
+            python-version: "3.13"
+          - os: windows-latest
+            python-version: "3.13"
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+
+      - name: Install project and development dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e '.[dev]'
+
+      - name: Validate TOML and YAML metadata
+        shell: bash
+        run: |
+          python - <<'PY'
+          import re
+          import sys
+          from pathlib import Path
+
+          import yaml
+
+          if sys.version_info >= (3, 11):
+              import tomllib
+          else:
+              import tomli as tomllib
+
+          with Path("pyproject.toml").open("rb") as handle:
+              tomllib.load(handle)
+
+          readme = Path("README.md").read_text(encoding="utf-8")
+          for index, block in enumerate(
+              re.findall(r"```toml\n(.*?)```", readme, re.S), start=1
+          ):
+              try:
+                  tomllib.loads(block)
+              except Exception as exc:
+                  raise RuntimeError(f"README TOML block {index} is invalid") from exc
+
+          skill = Path("SKILL.md").read_text(encoding="utf-8")
+          if not skill.startswith("---\n"):
+              raise RuntimeError("SKILL.md is missing YAML frontmatter")
+          frontmatter = yaml.safe_load(skill.split("---", 2)[1])
+          if set(frontmatter) != {"name", "description"}:
+              raise RuntimeError("SKILL.md frontmatter must contain name and description")
+          if frontmatter["name"] != "router-imagegen":
+              raise RuntimeError("SKILL.md name does not match the project")
+
+          yaml_files = sorted(Path(".").rglob("*.yaml"))
+          yaml_files.extend(sorted(Path(".").rglob("*.yml")))
+          for path in yaml_files:
+              with path.open("r", encoding="utf-8") as handle:
+                  yaml.safe_load(handle)
+          PY
+
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Compile Python sources
+        run: python -m compileall -q src scripts tests
+
+      - name: Build wheel and smoke-test installed commands
+        shell: bash
+        run: |
+          python -m pip wheel . --no-deps --wheel-dir dist-test
+          python -m pip uninstall -y router-imagegen
+          python -m pip install --no-deps dist-test/router_imagegen-*.whl
+          router-imagegen --help
+          python -c 'from importlib.metadata import version; import router_imagegen; assert router_imagegen.__version__ == version("router-imagegen")'
+
+      - name: Check whitespace errors
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            git diff --check "${{ github.event.pull_request.base.sha }}...HEAD"
+          else
+            git show --check --format= HEAD
+          fi

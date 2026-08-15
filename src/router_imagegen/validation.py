@@ -63,13 +63,20 @@ def normalize_output_format(value: str | None) -> str:
 
 
 def validate_size(size: str, model: str) -> None:
-    if not is_gpt_image_2_model(model):
+    if model.startswith("gpt-image-") and not is_gpt_image_2_model(model):
         if size not in LEGACY_SIZES:
             raise ValueError(
                 "size must be 1024x1024, 1536x1024, 1024x1536, or auto "
                 "for this GPT Image model"
             )
         return
+
+    if not is_gpt_image_2_model(model):
+        if size == "auto" or re.fullmatch(r"[1-9][0-9]*x[1-9][0-9]*", size):
+            return
+        raise ValueError(
+            "size must be auto or WIDTHxHEIGHT for a provider-specific image model"
+        )
 
     if size == "auto":
         return
@@ -121,8 +128,6 @@ def validate_request_options(
         isinstance(output_compression, bool) or not isinstance(output_compression, int)
     ):
         raise ValueError("output_compression must be an integer")
-    if not model.startswith("gpt-image-"):
-        raise ValueError("model must be a GPT Image model")
     if not 1 <= n <= 10:
         raise ValueError("n must be between 1 and 10")
     validate_size(size, model)
@@ -144,7 +149,7 @@ def validate_request_options(
         if background == "transparent":
             raise ValueError(
                 "gpt-image-2 does not support background=transparent; use a "
-                "FineRouter model that supports transparency"
+                "selected provider model that supports transparency"
             )
         if input_fidelity is not None:
             raise ValueError(
@@ -174,8 +179,6 @@ def validate_input_images(
         mask_info = inspect_image_file(mask_path, "mask")
         if mask_info.format != "PNG":
             raise ValueError("mask must be a PNG image with an alpha channel")
-        if first_info.format != mask_info.format:
-            raise ValueError("mask and the first input image must use the same format")
         if (mask_info.width, mask_info.height) != (
             first_info.width,
             first_info.height,

@@ -1,4 +1,4 @@
-"""STDIO MCP server that returns FineRouter images as image content."""
+"""STDIO MCP server that returns provider-generated images as image content."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ warnings.filterwarnings(
 from mcp.server.fastmcp import FastMCP
 from mcp.types import CallToolResult, ImageContent, TextContent
 
-from .client import FineRouterClient, ImageResponse
+from .client import RouterImageClient, ImageResponse
 from .outputs import build_output_paths, prepare_output_paths, save_response, slugify
 from .validation import (
     DEFAULT_MODEL,
@@ -31,15 +31,16 @@ from .validation import (
 
 
 SERVER_INSTRUCTIONS = (
-    "Generate and edit bitmap images through FineRouter. Prefer generate_image for new "
-    "assets and edit_image when any supplied image must be changed or preserved. Each "
-    "successful call returns real MCP image content and saves a non-destructive local copy. "
-    "Describe every input image's role in the prompt, repeat edit invariants, and use one "
-    "call per distinct asset. Never substitute the host's built-in image_gen for these tools."
+    "Generate and edit bitmap images through the provider selected in the base Codex user "
+    "configuration. Prefer generate_image for new assets and edit_image when any supplied "
+    "image must be changed or preserved. Each successful call returns real MCP image "
+    "content and saves a non-destructive local copy. Describe every input image's role in "
+    "the prompt, repeat edit invariants, and use one call per distinct asset. Never "
+    "substitute the host's built-in image_gen for these tools."
 )
 MAX_INLINE_IMAGE_BYTES = 64 * 1024 * 1024
 
-server = FastMCP("finerouter-imagegen", instructions=SERVER_INSTRUCTIONS)
+server = FastMCP("router-imagegen", instructions=SERVER_INSTRUCTIONS)
 
 
 @server.tool()
@@ -61,8 +62,8 @@ def generate_image(
     Use n only for variants of the same prompt. Call the tool separately for distinct assets.
     output_dir and filename are optional; existing files are versioned, never overwritten.
     """
-    effective_model = model or os.getenv("FINEROUTER_IMAGE_MODEL", DEFAULT_MODEL)
-    client = FineRouterClient()
+    effective_model = model or os.getenv("ROUTER_IMAGE_MODEL", DEFAULT_MODEL)
+    client = RouterImageClient()
     planned_paths = build_output_paths(
         count=n,
         output_format=output_format,
@@ -115,8 +116,8 @@ def edit_image(
     List images in meaningful order and identify each image's role in prompt. If supplied,
     mask applies to the first image. Existing outputs are versioned, never overwritten.
     """
-    effective_model = model or os.getenv("FINEROUTER_IMAGE_MODEL", DEFAULT_MODEL)
-    client = FineRouterClient()
+    effective_model = model or os.getenv("ROUTER_IMAGE_MODEL", DEFAULT_MODEL)
+    client = RouterImageClient()
     first_stem = Path(images[0]).stem if images else "image"
     planned_paths = build_output_paths(
         count=n,
@@ -153,15 +154,15 @@ def edit_image(
 
 @server.tool()
 def get_image_capabilities() -> dict[str, Any]:
-    """Return the FineRouter image tool's supported operations and active defaults."""
-    client = FineRouterClient()
+    """Return supported operations and the active provider-backed defaults."""
+    client = RouterImageClient()
     return {
         "operations": ["generate_image", "edit_image"],
         "provider": client.provider_id,
         "base_url": client.base_url,
         "credential_configured": bool(client.api_key),
         "credential_source": client.api_key_source,
-        "default_model": os.getenv("FINEROUTER_IMAGE_MODEL", DEFAULT_MODEL),
+        "default_model": os.getenv("ROUTER_IMAGE_MODEL", DEFAULT_MODEL),
         "default_size": DEFAULT_SIZE,
         "default_quality": DEFAULT_QUALITY,
         "formats": ["png", "jpeg", "webp"],

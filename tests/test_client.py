@@ -4,19 +4,20 @@ import base64
 import io
 import os
 import tempfile
+import traceback
 import unittest
 import urllib.error
 from email.message import Message
 from pathlib import Path
 from unittest import mock
 
-from finerouter_imagegen.client import (
-    FineRouterClient,
+from router_imagegen.client import (
+    RouterImageClient,
     ImageGenerationError,
     encode_multipart,
     normalize_base_url,
 )
-from finerouter_imagegen.codex_config import CodexProviderConfigError
+from router_imagegen.codex_config import CodexProviderConfigError
 from tests.config_helpers import write_codex_config
 
 
@@ -32,22 +33,22 @@ class ClientTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.codex_home.cleanup()
 
-    def client(self, *, token: str = "test", **kwargs: object) -> FineRouterClient:
+    def client(self, *, token: str = "test", **kwargs: object) -> RouterImageClient:
         config = write_codex_config(self.codex_home.name, token=token)
-        return FineRouterClient(codex_config=config, **kwargs)  # type: ignore[arg-type]
+        return RouterImageClient(codex_config=config, **kwargs)  # type: ignore[arg-type]
 
     def test_normalizes_base_url(self) -> None:
         self.assertEqual(
-            normalize_base_url("https://api.finerouter.com"),
-            "https://api.finerouter.com/v1",
+            normalize_base_url("https://images.example/custom-api"),
+            "https://images.example/custom-api",
         )
         self.assertEqual(
-            normalize_base_url("https://api.finerouter.com/v1/"),
-            "https://api.finerouter.com/v1",
+            normalize_base_url("https://images.example/openai/v1/"),
+            "https://images.example/openai/v1",
         )
         self.assertEqual(
-            normalize_base_url("http://127.0.0.1:8080"),
-            "http://127.0.0.1:8080/v1",
+            normalize_base_url("http://127.0.0.1:8080/test-api"),
+            "http://127.0.0.1:8080/test-api",
         )
         with self.assertRaisesRegex(ValueError, "must use HTTPS"):
             normalize_base_url("http://example.com/v1")
@@ -115,7 +116,7 @@ class ClientTests(unittest.TestCase):
                 with self.assertRaisesRegex(
                     CodexProviderConfigError, "config file was not found"
                 ) as raised:
-                    FineRouterClient(codex_config=missing)
+                    RouterImageClient(codex_config=missing)
         self.assertNotIn("must-not-be-used", str(raised.exception))
 
     def test_limits_retry_attempts_to_mcp_timeout_budget(self) -> None:
@@ -165,6 +166,9 @@ class ClientTests(unittest.TestCase):
             )
         self.assertIn("[REDACTED]", str(raised.exception))
         self.assertNotIn("super-secret-token", str(raised.exception))
+        self.assertIsNone(raised.exception.__cause__)
+        rendered = "".join(traceback.format_exception(raised.exception))
+        self.assertNotIn("super-secret-token", rendered)
 
     def test_redacts_bearer_token_from_http_error_body(self) -> None:
         client = self.client(token="super-secret-token")
@@ -182,6 +186,24 @@ class ClientTests(unittest.TestCase):
                 client.generate(prompt="a cat", size="1024x1024")
         self.assertIn("[REDACTED]", str(raised.exception))
         self.assertNotIn("super-secret-token", str(raised.exception))
+
+    def test_redacts_bearer_token_from_request_value_error(self) -> None:
+        client = self.client(token="super-secret-token")
+        with mock.patch.object(
+            client._opener,
+            "open",
+            side_effect=ValueError(
+                "Invalid header value b'Bearer super-secret-token'"
+            ),
+        ):
+            with self.assertRaises(ImageGenerationError) as raised:
+                client.generate(prompt="a cat", size="1024x1024")
+
+        self.assertIn("[REDACTED]", str(raised.exception))
+        self.assertNotIn("super-secret-token", str(raised.exception))
+        self.assertIsNone(raised.exception.__cause__)
+        rendered = "".join(traceback.format_exception(raised.exception))
+        self.assertNotIn("super-secret-token", rendered)
 
 
 if __name__ == "__main__":

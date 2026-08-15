@@ -1,13 +1,13 @@
 interface:
-  display_name: "FineRouter ImageGen"
-  short_description: "通过 FineRouter 生成、编辑、合成和批量处理高质量图片"
-  default_prompt: "使用 $finerouter-imagegen 通过 FineRouter 生成或编辑一张图片。"
+  display_name: "Router ImageGen"
+  short_description: "通过 Codex 用户配置所选 provider 生成、编辑和合成图片"
+  default_prompt: "使用 $router-imagegen 通过 Codex 用户级配置所选 provider 生成或编辑一张图片。"
 
 dependencies:
   tools:
     - type: "mcp"
-      value: "finerouter_image"
-      description: "Local FineRouter image generation and editing tools"
+      value: "router_image"
+      description: "Local provider-routed image generation and editing tools"
       transport: "stdio"
 
 policy:
