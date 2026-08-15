@@ -17,6 +17,7 @@ from email.message import Message
 from pathlib import Path
 from typing import Any, Iterator
 
+from .codex_config import load_codex_provider_config
 from .validation import (
     DEFAULT_MAX_ATTEMPTS,
     DEFAULT_MODEL,
@@ -33,8 +34,7 @@ from .validation import (
 )
 
 
-DEFAULT_BASE_URL = "https://api.finerouter.com/v1"
-USER_AGENT = "finerouter-imagegen/0.1.0"
+USER_AGENT = "finerouter-imagegen/0.2.0"
 FILE_CHUNK_SIZE = 1024 * 1024
 MAX_RESPONSE_BODY_BYTES = 128 * 1024 * 1024
 MAX_ERROR_BODY_BYTES = 1024 * 1024
@@ -90,17 +90,17 @@ class ImageResponse:
     request_id: str | None = None
 
 
-def normalize_base_url(value: str | None) -> str:
-    raw = (value or DEFAULT_BASE_URL).strip().rstrip("/")
+def normalize_base_url(value: str) -> str:
+    raw = value.strip().rstrip("/")
     parsed = urllib.parse.urlsplit(raw)
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
-        raise ValueError("FINEROUTER_BASE_URL must be an absolute http(s) URL")
+        raise ValueError("provider base_url must be an absolute http(s) URL")
     if parsed.username or parsed.password:
-        raise ValueError("FINEROUTER_BASE_URL must not contain embedded credentials")
+        raise ValueError("provider base_url must not contain embedded credentials")
     if parsed.query or parsed.fragment:
-        raise ValueError("FINEROUTER_BASE_URL must not contain a query or fragment")
+        raise ValueError("provider base_url must not contain a query or fragment")
     if parsed.scheme == "http" and not _is_loopback_host(parsed.hostname):
-        raise ValueError("FINEROUTER_BASE_URL must use HTTPS except for loopback testing")
+        raise ValueError("provider base_url must use HTTPS except for loopback testing")
     path = parsed.path.rstrip("/")
     if not path.endswith("/v1") and path != "/v1":
         path = f"{path}/v1" if path else "/v1"
@@ -184,23 +184,16 @@ class FineRouterClient:
     def __init__(
         self,
         *,
-        api_key: str | None = None,
-        base_url: str | None = None,
+        codex_config: str | Path | None = None,
         timeout: float | None = None,
         max_attempts: int | None = None,
     ) -> None:
-        explicit_key = api_key.strip() if api_key else ""
-        finerouter_key = os.getenv("FINEROUTER_API_KEY", "").strip()
-        self.api_key = explicit_key or finerouter_key or None
-        self.api_key_source = (
-            "argument"
-            if explicit_key
-            else "FINEROUTER_API_KEY"
-            if finerouter_key
-            else None
-        )
-        configured_url = base_url or os.getenv("FINEROUTER_BASE_URL")
-        self.base_url = normalize_base_url(configured_url)
+        provider = load_codex_provider_config(codex_config)
+        self.api_key = provider.bearer_token
+        self.api_key_source = provider.credential_source
+        self.provider_id = provider.provider_id
+        self.codex_config_path = provider.config_path
+        self.base_url = normalize_base_url(provider.base_url)
         self.timeout = _positive_float(
             timeout,
             os.getenv("FINEROUTER_IMAGE_TIMEOUT"),
@@ -353,7 +346,7 @@ class FineRouterClient:
         content_type: str,
     ) -> tuple[dict[str, Any], Message]:
         if not self.api_key:
-            raise ImageGenerationError("FINEROUTER_API_KEY is not set")
+            raise ImageGenerationError("the active Codex provider has no bearer credential")
         headers = {
             "Authorization": f"Bearer {self.api_key}",
             "Accept": "application/json",
@@ -398,15 +391,24 @@ class FineRouterClient:
                 if _retryable_status(exc.code) and attempt < self.max_attempts:
                     time.sleep(_retry_delay(attempt, exc.headers))
                     continue
-                raise _http_error(exc.code, raw, request_id) from None
+                error = _http_error(exc.code, raw, request_id)
+                raise ImageGenerationError(
+                    self._redact(str(error)),
+                    status=error.status,
+                    request_id=error.request_id,
+                ) from None
             except (urllib.error.URLError, TimeoutError, OSError) as exc:
                 last_error = exc
                 if attempt < self.max_attempts:
                     time.sleep(min(60.0, 2.0**attempt))
                     continue
                 reason = getattr(exc, "reason", exc)
-                raise ImageGenerationError(f"FineRouter request failed: {reason}") from exc
-        raise ImageGenerationError(f"FineRouter request failed: {last_error}")
+                raise ImageGenerationError(
+                    self._redact(f"FineRouter request failed: {reason}")
+                ) from exc
+        raise ImageGenerationError(
+            self._redact(f"FineRouter request failed: {last_error}")
+        )
 
     def _parse_image_response(
         self,
@@ -417,7 +419,8 @@ class FineRouterClient:
     ) -> ImageResponse:
         if payload.get("error"):
             raise ImageGenerationError(
-                _error_message(payload["error"]), request_id=_request_id(headers)
+                self._redact(_error_message(payload["error"])),
+                request_id=_request_id(headers),
             )
         items = payload.get("data")
         if not isinstance(items, list) or not items:
@@ -478,6 +481,10 @@ class FineRouterClient:
             usage=usage,
             request_id=_request_id(headers),
         )
+
+    def _redact(self, message: str) -> str:
+        return message.replace(self.api_key, "[REDACTED]") if self.api_key else message
+
 
 def _read_limited(stream: Any, limit: int, label: str) -> bytes:
     chunks: list[bytes] = []

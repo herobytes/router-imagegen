@@ -4,6 +4,7 @@ import contextlib
 import errno
 import io
 import json
+import os
 import tempfile
 import time
 import unittest
@@ -18,9 +19,23 @@ from finerouter_imagegen.client import (
     ImageResponse,
 )
 from tests.http_stub import PNG_BYTES
+from tests.config_helpers import write_codex_config
 
 
 class CliTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.codex_home = tempfile.TemporaryDirectory()
+        write_codex_config(self.codex_home.name, token="cli-test-secret")
+        self.environment = mock.patch.dict(
+            os.environ,
+            {"CODEX_HOME": self.codex_home.name},
+        )
+        self.environment.start()
+
+    def tearDown(self) -> None:
+        self.environment.stop()
+        self.codex_home.cleanup()
+
     def invoke(self, argv: list[str]) -> tuple[int, str, str]:
         stdout, stderr = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
@@ -33,8 +48,10 @@ class CliTests(unittest.TestCase):
         payload = json.loads(stdout)
         self.assertIn("edit", payload["operations"])
         self.assertTrue(payload["inline_mcp_images"])
+        self.assertEqual(payload["provider"], "finerouter")
+        self.assertNotIn("cli-test-secret", stdout)
 
-    def test_generate_dry_run_needs_no_key(self) -> None:
+    def test_generate_dry_run_uses_codex_provider_without_request(self) -> None:
         code, stdout, stderr = self.invoke(
             [
                 "generate",
@@ -127,10 +144,12 @@ class CliTests(unittest.TestCase):
                     self.assertIn(expected, stderr)
 
     def test_batch_fail_fast_reports_started_jobs_and_skips_new_jobs(self) -> None:
+        config_path = Path(self.codex_home.name) / "config.toml"
+
         class FakeClient:
             def __init__(self) -> None:
-                self.validator = FineRouterClient(api_key="test")
-                self.api_key_source = "argument"
+                self.validator = FineRouterClient(codex_config=config_path)
+                self.api_key_source = self.validator.api_key_source
 
             def endpoint(self, operation: str) -> str:
                 return self.validator.endpoint(operation)

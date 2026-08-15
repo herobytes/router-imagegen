@@ -177,7 +177,10 @@ Windows, use the equivalent path under `$env:CODEX_HOME` or
 
 ## Configuration boundary
 
-Read [README.md](README.md) only for installation, environment variables,
-Codex `config.toml`, official skill disablement, or troubleshooting. Do not ask
-the user to paste an API key into chat. Keep keys out of prompts, commands,
-Git, and shared configuration.
+Read [README.md](README.md) only for installation, the active Codex provider,
+optional runtime settings, official skill disablement, or troubleshooting. The
+MCP and CLI reuse the selected provider's `base_url` and
+`experimental_bearer_token` from the user-level `config.toml`; they do not read
+a separate FineRouter credential environment variable. Never ask the user to
+paste a key into chat. Keep keys out of prompts, commands, Git, and shared
+configuration.

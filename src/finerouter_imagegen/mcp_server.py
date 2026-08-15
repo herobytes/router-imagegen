@@ -157,9 +157,10 @@ def get_image_capabilities() -> dict[str, Any]:
     client = FineRouterClient()
     return {
         "operations": ["generate_image", "edit_image"],
+        "provider": client.provider_id,
         "base_url": client.base_url,
-        "api_key_configured": bool(client.api_key),
-        "api_key_source": client.api_key_source,
+        "credential_configured": bool(client.api_key),
+        "credential_source": client.api_key_source,
         "default_model": os.getenv("FINEROUTER_IMAGE_MODEL", DEFAULT_MODEL),
         "default_size": DEFAULT_SIZE,
         "default_quality": DEFAULT_QUALITY,

@@ -87,11 +87,6 @@ def _add_common_arguments(parser: argparse.ArgumentParser, *, include_prompt: bo
         prompt_group.add_argument("--prompt")
         prompt_group.add_argument("--prompt-file")
     parser.add_argument(
-        "--base-url",
-        default=os.getenv("FINEROUTER_BASE_URL"),
-        help="FineRouter base URL; /v1 is appended when omitted",
-    )
-    parser.add_argument(
         "--model", default=os.getenv("FINEROUTER_IMAGE_MODEL", DEFAULT_MODEL)
     )
     parser.add_argument("--n", type=int, default=1)
@@ -133,7 +128,6 @@ def _add_common_arguments(parser: argparse.ArgumentParser, *, include_prompt: bo
 
 def _client(args: argparse.Namespace) -> FineRouterClient:
     return FineRouterClient(
-        base_url=args.base_url,
         timeout=args.timeout,
         max_attempts=args.max_attempts,
     )
@@ -192,7 +186,7 @@ def _run_generate(args: argparse.Namespace) -> int:
         _print_json(
             {
                 "endpoint": client.endpoint("generations"),
-                "auth_env": client.api_key_source,
+                "credential_source": client.api_key_source,
                 "outputs": [str(path) for path in paths],
                 **payload,
             }
@@ -232,7 +226,7 @@ def _run_edit(args: argparse.Namespace) -> int:
             {
                 "endpoint": client.endpoint("edits"),
                 "content_type": content_type.split(";", 1)[0],
-                "auth_env": client.api_key_source,
+                "credential_source": client.api_key_source,
                 "outputs": [str(path) for path in paths],
                 **preview,
             }
@@ -309,7 +303,7 @@ def _run_batch(args: argparse.Namespace) -> int:
                 {
                     "endpoint": client.endpoint("generations"),
                     "job": index,
-                    "auth_env": client.api_key_source,
+                    "credential_source": client.api_key_source,
                     "outputs": [str(path) for path in paths],
                     **client.build_generate_payload(**request),
                 }
@@ -378,9 +372,14 @@ def _run_batch(args: argparse.Namespace) -> int:
 
 
 def _run_capabilities(_args: argparse.Namespace) -> int:
+    client = FineRouterClient()
     _print_json(
         {
             "operations": ["generate", "edit", "generate-batch"],
+            "provider": client.provider_id,
+            "base_url": client.base_url,
+            "credential_configured": bool(client.api_key),
+            "credential_source": client.api_key_source,
             "default_model": DEFAULT_MODEL,
             "default_size": DEFAULT_SIZE,
             "default_quality": DEFAULT_QUALITY,

@@ -5,17 +5,19 @@ import unittest
 from pathlib import Path
 
 from finerouter_imagegen.client import FineRouterClient
+from tests.config_helpers import write_codex_config
 from tests.http_stub import PNG_BYTES, ImageApiHandler, image_api_stub
 
 
 class ClientHttpTests(unittest.TestCase):
     def test_generation_and_edit_use_real_http_shapes(self) -> None:
-        with image_api_stub() as base_url, tempfile.TemporaryDirectory() as temporary:
-            client = FineRouterClient(
-                api_key="test-key",
-                base_url=base_url,
-                max_attempts=1,
-            )
+        with (
+            image_api_stub() as base_url,
+            tempfile.TemporaryDirectory() as temporary,
+            tempfile.TemporaryDirectory() as codex_home,
+        ):
+            config = write_codex_config(codex_home, base_url=base_url)
+            client = FineRouterClient(codex_config=config, max_attempts=1)
             generated = client.generate(prompt="a cat", size="1024x1024")
             image = Path(temporary) / "input.png"
             image.write_bytes(PNG_BYTES)

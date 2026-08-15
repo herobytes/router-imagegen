@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import io
 import os
 import tempfile
 import unittest
@@ -15,6 +16,8 @@ from finerouter_imagegen.client import (
     encode_multipart,
     normalize_base_url,
 )
+from finerouter_imagegen.codex_config import CodexProviderConfigError
+from tests.config_helpers import write_codex_config
 
 
 PNG_BYTES = base64.b64decode(
@@ -23,6 +26,16 @@ PNG_BYTES = base64.b64decode(
 
 
 class ClientTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.codex_home = tempfile.TemporaryDirectory()
+
+    def tearDown(self) -> None:
+        self.codex_home.cleanup()
+
+    def client(self, *, token: str = "test", **kwargs: object) -> FineRouterClient:
+        config = write_codex_config(self.codex_home.name, token=token)
+        return FineRouterClient(codex_config=config, **kwargs)  # type: ignore[arg-type]
+
     def test_normalizes_base_url(self) -> None:
         self.assertEqual(
             normalize_base_url("https://api.finerouter.com"),
@@ -42,7 +55,7 @@ class ClientTests(unittest.TestCase):
             normalize_base_url("https://key@example.com/v1")
 
     def test_generate_payload_contains_supported_fields(self) -> None:
-        client = FineRouterClient(api_key="test")
+        client = self.client()
         payload = client.build_generate_payload(
             prompt="a cat",
             n=2,
@@ -57,7 +70,7 @@ class ClientTests(unittest.TestCase):
         self.assertNotIn("background", payload)
 
     def test_decodes_base64_generation_response(self) -> None:
-        client = FineRouterClient(api_key="test")
+        client = self.client()
         headers = Message()
         headers["x-request-id"] = "req_test"
         payload = {
@@ -91,27 +104,26 @@ class ClientTests(unittest.TestCase):
         self.assertIn(b"edit", encoded)
         self.assertEqual(body.content_length, len(encoded))
 
-    def test_missing_key_fails_before_network(self) -> None:
-        with mock.patch.dict(
-            os.environ,
-            {
-                "OPENAI_API_KEY": "must-not-be-used",
-                "OPENAI_BASE_URL": "https://example.invalid/v1",
-            },
-            clear=True,
-        ):
-            client = FineRouterClient(base_url="https://api.finerouter.com/v1")
-            self.assertIsNone(client.api_key)
-            self.assertIsNone(client.api_key_source)
-            with self.assertRaisesRegex(ImageGenerationError, "FINEROUTER_API_KEY"):
-                client.generate(prompt="a cat", size="1024x1024")
+    def test_missing_config_fails_before_network_without_openai_fallback(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            missing = Path(temporary) / "missing.toml"
+            with mock.patch.dict(
+                os.environ,
+                {"OPENAI_API_KEY": "must-not-be-used"},
+                clear=True,
+            ):
+                with self.assertRaisesRegex(
+                    CodexProviderConfigError, "config file was not found"
+                ) as raised:
+                    FineRouterClient(codex_config=missing)
+        self.assertNotIn("must-not-be-used", str(raised.exception))
 
     def test_limits_retry_attempts_to_mcp_timeout_budget(self) -> None:
         with self.assertRaisesRegex(ValueError, "between 1 and 3"):
-            FineRouterClient(api_key="test", max_attempts=4)
+            self.client(max_attempts=4)
 
     def test_refuses_redirects_before_forwarding_credentials(self) -> None:
-        client = FineRouterClient(api_key="test")
+        client = self.client()
         redirect = urllib.error.HTTPError(
             client.endpoint("generations"),
             307,
@@ -124,7 +136,7 @@ class ClientTests(unittest.TestCase):
                 client.generate(prompt="a cat", size="1024x1024")
 
     def test_rejects_url_only_and_non_image_results(self) -> None:
-        client = FineRouterClient(api_key="test")
+        client = self.client()
         headers = Message()
         with self.assertRaisesRegex(ImageGenerationError, "URL downloads are disabled"):
             client._parse_image_response(
@@ -142,6 +154,34 @@ class ClientTests(unittest.TestCase):
                 headers,
                 model="gpt-image-2",
             )
+
+    def test_redacts_bearer_token_from_provider_error(self) -> None:
+        client = self.client(token="super-secret-token")
+        with self.assertRaises(ImageGenerationError) as raised:
+            client._parse_image_response(
+                {"error": {"message": "bad credential super-secret-token"}},
+                Message(),
+                model="gpt-image-2",
+            )
+        self.assertIn("[REDACTED]", str(raised.exception))
+        self.assertNotIn("super-secret-token", str(raised.exception))
+
+    def test_redacts_bearer_token_from_http_error_body(self) -> None:
+        client = self.client(token="super-secret-token")
+        error = urllib.error.HTTPError(
+            client.endpoint("generations"),
+            401,
+            "Unauthorized",
+            Message(),
+            io.BytesIO(
+                b'{"error":{"message":"bad credential super-secret-token"}}'
+            ),
+        )
+        with mock.patch.object(client._opener, "open", side_effect=error):
+            with self.assertRaises(ImageGenerationError) as raised:
+                client.generate(prompt="a cat", size="1024x1024")
+        self.assertIn("[REDACTED]", str(raised.exception))
+        self.assertNotIn("super-secret-token", str(raised.exception))
 
 
 if __name__ == "__main__":
