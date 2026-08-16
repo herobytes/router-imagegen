@@ -32,7 +32,7 @@ def codex_config_path(
     *,
     environment: Mapping[str, str] | None = None,
 ) -> Path:
-    """Return `${CODEX_HOME:-~/.codex}/config.toml`."""
+    """Return `${CODEX_HOME:-$HOME/.codex}/config.toml`."""
 
     environ = os.environ if environment is None else environment
     configured_home = environ.get("CODEX_HOME", "").strip()

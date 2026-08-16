@@ -183,7 +183,7 @@ Read [README.md](README.md) only for installation, active-provider setup,
 optional runtime settings, bundled-skill disablement, or troubleshooting.
 
 The MCP and CLI load only the user-level
-`${CODEX_HOME:-~/.codex}/config.toml`. They read the top-level
+`${CODEX_HOME:-$HOME/.codex}/config.toml`. They read the top-level
 `model_provider`, then use
 `model_providers.<selected-id>.base_url` and
 `model_providers.<selected-id>.experimental_bearer_token`. They do not read a
