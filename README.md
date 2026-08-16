@@ -10,6 +10,73 @@
 `model_provider`，再查找对应的 `model_providers.<id>` 配置，并使用其中的
 `base_url` 和 `experimental_bearer_token`。项目不会从环境变量读取 API key。
 
+> **先看这里：** 需要编辑的是用户级 `${CODEX_HOME:-~/.codex}/config.toml`，不是
+> 项目目录里的 `.codex/config.toml`。完整配置需要完成三件事：配置图片 provider、
+> 注册 `router_image` MCP、禁用官方 `imagegen` skill。不要删除官方 skill 文件，
+> 只在配置中将它设为 disabled。
+
+## 快速开始
+
+适用于已经拿到本项目目录、并且拥有一个 OpenAI-compatible 图片 API provider 的用户。
+
+1. **安装项目**：按[安装](#安装)中的平台命令创建虚拟环境，并把项目链接到
+   `~/.agents/skills/router-imagegen`（Windows 使用 Junction）。
+2. **配置凭据**：打开[用户级 `config.toml`](#配置用户级-configtoml)，填写
+   `model_provider`、对应 provider table、`base_url` 和
+   `experimental_bearer_token`。
+3. **注册 MCP**：按[配置 MCP](#配置-mcp)添加 `[mcp_servers.router_image]`，
+   `command` 和 `cwd` 必须是本机的绝对路径。
+4. **屏蔽官方生图 skill**：按[禁用内置 ImageGen Skill](#禁用内置-imagegen-skill)
+   添加 `[[skills.config]]`，将官方 `.system/imagegen` 目录设为 `enabled = false`。
+5. **重启并验证**：彻底退出并重新打开 Codex，先调用
+   `$router-imagegen 生成一只猫`，再测试自然语言“生成一只猫”。
+
+第一次验证只使用 `capabilities` 和 `--dry-run`，不会产生图片请求；最后的自然语言
+生成、编辑和 mask 测试会真实调用 provider，可能消耗额度。
+
+### `config.toml` 最小结构
+
+下面展示的是同一份用户级配置文件中需要出现的四个部分。`my_router`、URL、token、
+`command` 和 `cwd` 都必须替换成你的实际值；不同系统的完整 MCP 路径见下文。
+
+```toml
+# 必须位于第一个 TOML table 之前
+model_provider = "my_router"
+
+[model_providers.my_router]
+name = "My image-capable router"
+base_url = "https://router.example.com/v1"
+wire_api = "responses"
+experimental_bearer_token = "replace-with-your-provider-key"
+
+[mcp_servers.router_image]
+command = "/absolute/path/to/router-imagegen/.venv/bin/python"
+args = ["-m", "router_imagegen.mcp_server"]
+cwd = "/absolute/path/to/router-imagegen"
+env_vars = ["CODEX_HOME", "ROUTER_IMAGE_MODEL", "ROUTER_IMAGE_TIMEOUT", "ROUTER_IMAGE_MAX_ATTEMPTS", "ROUTER_IMAGE_OUTPUT_DIR"]
+enabled_tools = ["generate_image", "edit_image", "get_image_capabilities"]
+
+[[skills.config]]
+path = "/absolute/path/to/.codex/skills/.system/imagegen"
+enabled = false
+```
+
+不要机械地复制这段示例覆盖原文件。保留已有配置，把对应部分合并进去；同一个
+table 只能定义一次。
+
+## 文档导航
+
+- [功能范围](#功能范围)
+- [系统要求](#系统要求)
+- [安装](#安装)
+- [配置用户级 `config.toml`](#配置用户级-configtoml)
+- [配置 MCP](#配置-mcp)
+- [禁用内置 ImageGen Skill](#禁用内置-imagegen-skill)
+- [验证](#验证)
+- [CLI 用法](#cli-用法)
+- [故障排查](#故障排查)
+- [开发与贡献](#开发与贡献)
+
 ## 功能范围
 
 - 生成单张图片，或为同一提示词生成 1-10 个变体
@@ -81,7 +148,10 @@ MCP 采用 stdio。Codex 会在需要时启动子进程，不需要手动运行�
 
 打开“终端”，执行：
 
+如果项目已经下载到本机，跳过第一行 `git clone`，直接进入项目目录。
+
 ```bash
+git clone https://github.com/YOUR_GITHUB_USER/router-imagegen.git "$HOME/projects/codex/router-imagegen"
 cd ~/projects/codex/router-imagegen
 python3 -m venv .venv
 .venv/bin/python -m pip install --upgrade pip
@@ -109,7 +179,10 @@ cd ~/projects/codex/router-imagegen
 3. 打开“Windows PowerShell”或“终端”。
 4. 执行下面的命令，并按实际位置修改项目路径。
 
+如果项目已经下载到本机，跳过第一行 `git clone`。
+
 ```powershell
+git clone https://github.com/YOUR_GITHUB_USER/router-imagegen.git "$HOME\projects\codex\router-imagegen"
 cd "$HOME\projects\codex\router-imagegen"
 py -3 -m venv .venv
 & ".\.venv\Scripts\python.exe" -m pip install --upgrade pip
@@ -129,17 +202,44 @@ if (Test-Path -LiteralPath $SkillLink) {
 & ".\.venv\Scripts\python.exe" -m pip install -e .
 ```
 
-## 配置当前 Provider
+## 配置用户级 `config.toml`
 
-编辑用户级配置文件：
+这是唯一需要填写 provider 地址和 bearer token 的文件。Codex 官方文档也规定，
+`model_provider`、`model_providers` 和 skill enablement 属于用户级配置；项目级
+`.codex/config.toml` 不能覆盖 provider 选择。参考官方
+[配置文件说明](https://learn.chatgpt.com/docs/config-file/config-reference) 和
+[自定义 model provider](https://learn.chatgpt.com/docs/config-file/config-advanced#custom-model-providers)。
+
+### 1. 打开正确的文件
+
+默认路径如下：
 
 - macOS / Linux 默认路径：`~/.codex/config.toml`
 - Windows 默认路径：`$HOME\.codex\config.toml`
 - 自定义 Codex 主目录：macOS / Linux 为 `$CODEX_HOME/config.toml`，Windows
   PowerShell 为 `$env:CODEX_HOME\config.toml`
 
-provider 和认证设置必须放在用户级配置。项目内的
-`.codex/config.toml` 不能覆盖这些字段。
+macOS / Linux 可以在终端执行：
+
+```bash
+CODEX_HOME_DIR="${CODEX_HOME:-$HOME/.codex}"
+mkdir -p "$CODEX_HOME_DIR"
+touch "$CODEX_HOME_DIR/config.toml"
+${EDITOR:-nano} "$CODEX_HOME_DIR/config.toml"
+```
+
+Windows PowerShell 可以执行：
+
+```powershell
+$CodexHome = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $HOME ".codex" }
+New-Item -ItemType Directory -Force $CodexHome | Out-Null
+notepad (Join-Path $CodexHome "config.toml")
+```
+
+如果文件已经存在，先备份一份再编辑。不要把整个示例覆盖到现有配置上；只合并
+下面缺少的顶层键和 table。
+
+### 2. 配置图片 provider
 
 provider ID 没有写死。下面的 `my_router` 只是示例，可以换成任意非保留的自定义
 ID；URL 和 token 必须换成实际 provider 提供的值。`openai`、`ollama` 和
@@ -155,11 +255,25 @@ wire_api = "responses"
 experimental_bearer_token = "replace-with-your-provider-key"
 ```
 
+必须替换的字段：
+
+| 字段 | 填写内容 |
+| --- | --- |
+| `model_provider` | 当前要使用的 provider ID |
+| `[model_providers.<id>]` | 与 `model_provider` 完全相同的 ID |
+| `base_url` | provider 的完整 API 根地址，通常包含 `/v1` |
+| `experimental_bearer_token` | provider 发放的 key，直接写在该 table 中 |
+
+`wire_api` 等 Codex 宿主字段可以保留，但本项目不会从 `OPENAI_API_KEY`、`env_key`、
+命令式 `auth`、`auth.json` 或系统 keyring 取凭据。不要把 token 写进 MCP 的
+`env`、`env_vars`、命令行、skill 或 Git。
+
 把示例合并到已有配置时：
 
-- 顶层只保留一个 `model_provider`。
+- 顶层只保留一个 `model_provider`；已有该键时修改它，不要再追加第二个。
 - 把 `model_provider` 放在第一个 TOML table 之前，避免它误入其他 table。
 - `[model_providers.<id>]` 中的 ID 必须与 `model_provider` 完全一致。
+- 已有同名 `[model_providers.<id>]` table 时直接补齐字段，不要重复声明同一个 table。
 - 可以保留 Codex 宿主需要的 `wire_api`、`requires_openai_auth` 等字段；
   图片客户端会忽略它们。
 - 当前 provider table 必须同时包含非空 `base_url` 和
@@ -202,8 +316,13 @@ fi
 
 ## 配置 MCP
 
-下面的示例只转发 `CODEX_HOME` 和可选的非凭据运行参数，不包含 key 或 API
-地址。MCP 启动后会读取上一节的同一份用户级 `config.toml`。
+把下面**对应操作系统的一段**追加到同一份用户级 `config.toml`。如果已有
+`[mcp_servers.router_image]`，请修改已有 table，不要重复声明。下面的示例只转发
+`CODEX_HOME` 和可选的非凭据运行参数，不包含 key 或 API 地址；MCP 启动后会读取
+上一节的同一份用户级 `config.toml`。
+
+`command`、`cwd` 和 Python 模块路径都必须是实际存在的绝对路径。MCP 使用 stdio，
+不需要手动运行常驻服务器；Codex 会在启动时拉起它。
 
 ### macOS
 
@@ -272,11 +391,32 @@ enabled_tools = ["generate_image", "edit_image", "get_image_capabilities"]
 ## 禁用内置 ImageGen Skill
 
 先确认新 skill 和 MCP 正常，再禁用内置 `imagegen`，让自然语言生图请求只匹配
-一个工作流。不要编辑或删除 Codex 随应用分发的 `.system/imagegen` 文件。
+一个工作流。不要编辑或删除 Codex 随应用分发的 `.system/imagegen` 文件；只修改
+用户级 `config.toml`。
 
-在用户级 `config.toml` 中增加一项。根据 Codex 官方配置定义，
+在用户级 `config.toml` 顶层增加一项。根据 Codex 官方配置定义，
 `skills.config.path` 必须指向**包含 `SKILL.md` 的 skill 目录**，不能指向
-`SKILL.md` 文件本身。
+`SKILL.md` 文件本身。官方字段说明见
+[config reference](https://learn.chatgpt.com/docs/config-file/config-reference#configtoml)。
+
+先确认官方目录确实存在：
+
+macOS / Linux：
+
+```bash
+test -f "${CODEX_HOME:-$HOME/.codex}/skills/.system/imagegen/SKILL.md" \
+  && echo "官方 imagegen skill 已找到"
+```
+
+Windows PowerShell：
+
+```powershell
+$CodexHome = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $HOME ".codex" }
+Test-Path (Join-Path $CodexHome "skills\.system\imagegen\SKILL.md")
+```
+
+如果配置中已经有其他 `[[skills.config]]` 项，继续追加一项即可，不要把它嵌套到
+`[mcp_servers.router_image]` 或 `[model_providers.<id>]` 中。
 
 macOS：
 
@@ -305,6 +445,10 @@ enabled = false
 如果使用自定义 `CODEX_HOME`，把示例中的 `.codex` 换成实际绝对目录。重启
 Codex 后先明确调用一次 `$router-imagegen`，再用“生成一只猫”等自然语言测试
 隐式触发。
+
+重启必须是**彻底退出并重新打开 Codex**，因为只新建对话通常不会重新加载 skill
+目录或 MCP 子进程。验证顺序建议是：先确认 `/mcp` 中有 `router_image`，再调用
+`$router-imagegen`，最后测试不带 skill 名称的自然语言请求。
 
 确认替代方案正常后，把任何旧的自定义生图 skill 移出所有 skills 根目录。只改目录
 名称但仍留在 skills 目录下，Codex 仍可能发现它。
