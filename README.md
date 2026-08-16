@@ -88,6 +88,7 @@ Codex 从用户级配置读取 provider：
 
 将下面的片段合并到现有文件中，并替换 provider、凭据和项目路径。不要覆盖
 文件中已有的其他 provider 或 MCP 配置。
+`model_provider` 放在文件中第一个 TOML table 之前；其余字段合并到对应的 table。
 
 ```toml
 model_provider = "my_router"
@@ -281,6 +282,7 @@ CLI 也支持 `--prompt-file`、`--quality`、`--background`、`--output-format`
 
 Windows PowerShell 使用 `.\.venv\Scripts\router-imagegen.exe` 替换
 `.venv/bin/router-imagegen`，其余参数相同。
+PowerShell 可将示例写成单行，或用反引号换行。
 
 ## 兼容性与限制
 
