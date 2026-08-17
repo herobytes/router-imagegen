@@ -286,28 +286,6 @@ PowerShell 可将示例写成单行，或用反引号换行。
 | 编辑被拒绝 | 输入格式、mask 的 alpha 通道和尺寸是否符合限制 |
 | 自定义 `CODEX_HOME` 未生效 | 在启动 Codex Desktop 前设置变量，并确认桌面进程继承了它 |
 
-## 开发
-
-```bash
-python3 -m venv .venv
-.venv/bin/python -m pip install -e '.[dev]'
-.venv/bin/python -m unittest discover -s tests -v
-.venv/bin/python -m compileall -q src scripts tests
-```
-
-Windows PowerShell：
-
-```powershell
-py -3 -m venv .venv
-& ".\.venv\Scripts\python.exe" -m pip install -e ".[dev]"
-& ".\.venv\Scripts\python.exe" -m unittest discover -s tests -v
-& ".\.venv\Scripts\python.exe" -m compileall -q src scripts tests
-```
-
-测试使用本地 stub，不会调用真实图片服务。提交前请运行 `git diff --check`，并阅读
-[CONTRIBUTING.md](CONTRIBUTING.md)。提示词组织建议见
-[references/prompting.md](references/prompting.md)。
-
 ## 安全
 
 凭据只放在本机用户级 `config.toml`，不要写入 README、命令历史、提示词、日志或
