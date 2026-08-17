@@ -12,6 +12,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Reorganized the README around user-level Codex configuration, MCP setup, and
   disabling the bundled image generation skill.
 
+### Added
+
+- Added cross-platform `install` and `uninstall` commands for configuring the
+  Codex MCP, skill link, and selected image model without changing provider
+  credentials.
+
 ## [0.3.0] - 2026-08-15
 
 ### Added

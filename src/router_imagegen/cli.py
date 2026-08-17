@@ -13,6 +13,12 @@ from pathlib import Path
 from typing import Any
 
 from .client import RouterImageClient, ImageGenerationError
+from .installer import (
+    install as install_integration,
+    plan_install,
+    plan_uninstall,
+    uninstall as uninstall_integration,
+)
 from .outputs import (
     build_output_paths,
     prepare_output_paths,
@@ -82,7 +88,37 @@ def build_parser() -> argparse.ArgumentParser:
         "capabilities", help="Print supported operations and defaults"
     )
     capabilities.set_defaults(handler=_run_capabilities)
+
+    install = subparsers.add_parser(
+        "install", help="Configure the Codex skill and MCP for an existing checkout"
+    )
+    _add_install_arguments(install, include_model=True, include_builtin=True)
+    install.set_defaults(handler=_run_install)
+
+    uninstall = subparsers.add_parser(
+        "uninstall", help="Remove only router-imagegen-managed Codex entries"
+    )
+    _add_install_arguments(uninstall, include_model=False, include_builtin=False)
+    uninstall.set_defaults(handler=_run_uninstall)
     return parser
+
+
+def _add_install_arguments(
+    parser: argparse.ArgumentParser, *, include_model: bool, include_builtin: bool
+) -> None:
+    parser.add_argument("--project-root", help="router-imagegen checkout")
+    parser.add_argument("--config", dest="config_path", help="Codex config.toml path")
+    parser.add_argument("--skill-root", help="user skill root")
+    if include_builtin:
+        parser.add_argument(
+            "--builtin-skill-path", help="bundled imagegen skill directory"
+        )
+    parser.add_argument("--yes", action="store_true", help="confirm changes")
+    parser.add_argument("--dry-run", action="store_true", help="show changes only")
+    if include_model:
+        parser.add_argument(
+            "--image-model", default=DEFAULT_MODEL, help="image model (default: gpt-image-2)"
+        )
 
 
 def _add_common_arguments(parser: argparse.ArgumentParser, *, include_prompt: bool = True) -> None:
@@ -397,6 +433,59 @@ def _run_capabilities(_args: argparse.Namespace) -> int:
             "inline_mcp_images": True,
         }
     )
+    return 0
+
+
+def _integration_project_root(args: argparse.Namespace) -> Path | None:
+    value = getattr(args, "project_root", None)
+    return Path(value).expanduser().resolve(strict=False) if value else None
+
+
+def _print_integration_plan(operation: str, plan: Any) -> None:
+    print(f"{operation}:")
+    provider = getattr(plan, "provider", None)
+    if provider is not None:
+        print(f"  provider: {provider.provider_id}")
+        print(f"  config: {provider.config_path}")
+    else:
+        print(f"  config: {getattr(plan, 'config_path', '')}")
+    for change in getattr(plan, "changes", ()):
+        detail = f" ({change.detail})" if change.detail else ""
+        print(f"  {change.action}: {change.path}{detail}")
+    for warning in getattr(plan, "warnings", ()):
+        print(f"  warning: {warning}")
+    if not getattr(plan, "changed", False):
+        print("  no managed changes required")
+
+
+def _run_install(args: argparse.Namespace) -> int:
+    plan = plan_install(
+        project_root=_integration_project_root(args),
+        config_path=args.config_path,
+        skill_root=args.skill_root,
+        image_model=args.image_model,
+        builtin_skill_path=args.builtin_skill_path,
+        python_command=sys.executable,
+    )
+    _print_integration_plan("install", plan)
+    if args.dry_run:
+        return 0
+    install_integration(plan, yes=args.yes)
+    print("install complete; restart Codex to reload the skill and MCP")
+    return 0
+
+
+def _run_uninstall(args: argparse.Namespace) -> int:
+    plan = plan_uninstall(
+        project_root=_integration_project_root(args),
+        config_path=args.config_path,
+        skill_root=args.skill_root,
+    )
+    _print_integration_plan("uninstall", plan)
+    if args.dry_run:
+        return 0
+    uninstall_integration(plan, yes=args.yes)
+    print("uninstall complete; the checkout and virtual environment were kept")
     return 0
 
 

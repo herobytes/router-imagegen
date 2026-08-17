@@ -29,52 +29,45 @@ provider 的实际模型名称、尺寸、质量和透明背景能力由服务�
 
 ## 安装
 
-从仓库页面选择 Code → Clone，将项目 checkout 到本地；以下命令从项目根目录执行。
+先将仓库 checkout 到本地，然后在项目根目录执行安装脚本。
 
-### macOS 和 Linux
+macOS / Linux：
 
 ```bash
-# 完成仓库 checkout 后，从项目根目录执行
-cd router-imagegen
-python3 -m venv .venv
-.venv/bin/python -m pip install --upgrade pip
-.venv/bin/python -m pip install -e .
-
-mkdir -p "$HOME/.agents/skills"
-ln -s "$PWD" "$HOME/.agents/skills/router-imagegen"
+python3 scripts/install.py install --yes
 ```
 
-### Windows PowerShell
+Windows PowerShell：
 
 ```powershell
-# 完成仓库 checkout 后，从项目根目录执行
-Set-Location .\router-imagegen
-py -3 -m venv .venv
-& ".\.venv\Scripts\python.exe" -m pip install --upgrade pip
-& ".\.venv\Scripts\python.exe" -m pip install -e .
-
-New-Item -ItemType Directory -Force "$HOME\.agents\skills" | Out-Null
-New-Item -ItemType Junction `
-  -Path "$HOME\.agents\skills\router-imagegen" `
-  -Target (Get-Location).Path | Out-Null
+py -3 scripts/install.py install --yes
 ```
 
-当前 Codex Desktop 使用 `~/.agents/skills` 作为用户 skill 根目录；若你的安装使用
-`$CODEX_HOME/skills`，将下面的链接路径替换为对应目录。
+安装脚本会创建或更新项目 `.venv`、安装依赖、注册 `router_image` MCP、创建用户 skill 链接，
+并禁用内置的 `imagegen` skill。它只读取当前选中的 provider，不会修改 `model_provider` 或 API key。
 
-安装后，skill 的目录应包含：
+使用 `--dry-run` 只查看变更；去掉 `--yes` 可在交互终端中逐步确认。卸载时使用：
 
-```text
-router-imagegen/
-├── SKILL.md
-├── pyproject.toml
-├── src/router_imagegen/
-└── .venv/
+```bash
+python3 scripts/install.py uninstall --yes
 ```
+
+Windows 使用：
+
+```powershell
+py -3 scripts/install.py uninstall --yes
+```
+
+安装完成后，也可以使用已安装的命令更新或卸载：
+`router-imagegen install --image-model your-image-model --yes`、
+`router-imagegen uninstall --yes`。
+
+安装脚本必须从本地 checkout 执行，不使用 `curl | bash`。把仓库或 skill 链接交给 AI 后，
+AI 可以发现并提出这些命令，但修改用户配置、创建链接和安装依赖仍可能需要宿主授权。
 
 ## 配置
 
-Codex 从用户级配置读取 provider：
+安装前只需在用户级配置中准备 provider：
 
 | 平台 | 默认路径 |
 | --- | --- |
@@ -82,9 +75,7 @@ Codex 从用户级配置读取 provider：
 | Windows | `$HOME\.codex\config.toml` |
 | 自定义 | `$CODEX_HOME/config.toml` |
 
-将下面的片段合并到现有文件中，并替换 provider、凭据和项目路径。不要覆盖
-文件中已有的其他 provider 或 MCP 配置。
-`model_provider` 放在文件中第一个 TOML table 之前；其余字段合并到对应的 table。
+将 provider 片段合并到现有文件中；安装脚本会自动写入 MCP 和 skill 配置。
 
 ```toml
 model_provider = "my_router"
@@ -94,80 +85,19 @@ name = "My image-capable router"
 base_url = "https://router.example.com/v1"
 wire_api = "responses"
 experimental_bearer_token = "replace-with-your-provider-key"
-
-[mcp_servers.router_image]
-enabled = true
-command = "/absolute/path/to/router-imagegen/.venv/bin/python"
-args = ["-m", "router_imagegen.mcp_server"]
-cwd = "/absolute/path/to/router-imagegen"
-# 默认模型为 gpt-image-2；需要其他模型时修改此值。
-env = { ROUTER_IMAGE_MODEL = "gpt-image-2" }
-startup_timeout_sec = 30
-tool_timeout_sec = 1500
-enabled_tools = ["generate_image", "edit_image", "get_image_capabilities"]
-
-[[skills.config]]
-path = "/absolute/path/to/.codex/skills/.system/imagegen"
-enabled = false
 ```
 
-### Provider 选择
+`model_provider` 是 Codex 的全局 provider 选择，必须与 `model_providers` 下的表名一致。
+项目只读取选中 provider 的 `base_url` 和 `experimental_bearer_token`，不会从环境变量、
+`auth.json`、keyring 或登录凭据回退取 key。凭据不要提交到 Git。
 
-`model_provider` 是 Codex 全局使用的 provider。项目读取这个值，再查找
-`[model_providers.<id>]`，因此两处 ID 必须完全一致；如果 ID 含点号，需要把表名
-写成 `[model_providers."my.router"]`。
-
-图片客户端只读取选中 provider 表中的：
-
-- `base_url`
-- `experimental_bearer_token`
-
-它不会从 `OPENAI_API_KEY`、`env_key`、`auth`、`auth.json`、系统 keyring 或
-ChatGPT 登录凭据回退取值。凭据请保存在本机用户配置中，并确保该文件不会进入 Git。
-
-`model_provider` 是 Codex 的全局选择，不是只针对图片的开关；切换它也会改变主对话
-使用的 provider。会话级 profile 或 `--config` 覆盖不会传递给本地 MCP 进程。
-
-### MCP 注册
-
-MCP 使用 stdio 传输。`command` 和 `cwd` 使用绝对路径，`command` 指向项目虚拟环境
-中的 Python。
-
-Windows 的 TOML 路径可写成 `C:/path/to/router-imagegen/.venv/Scripts/python.exe`
-和 `C:/path/to/router-imagegen`，使用正斜杠可以避免 TOML 转义问题。
-
-### 禁用内置 ImageGen skill
-
-为了让自然语言图片请求进入本项目，配置中的 `skills.config.path` 应指向包含
-`SKILL.md` 的内置 `imagegen` 目录，并设置 `enabled = false`。不要删除 Codex
-安装目录里的系统文件。保存配置后完全退出并重新打开 Codex，新的会话才会加载
-skill 和 MCP 变更。
-
-如果找不到该目录，可在本机的 Codex skill 根目录搜索：
+默认图片模型是 `gpt-image-2`。需要其他模型时，在安装命令中加入：
 
 ```bash
-CODEX_HOME_DIR="$HOME/.codex"
-if [ -n "${CODEX_HOME:-}" ]; then CODEX_HOME_DIR="$CODEX_HOME"; fi
-find "$CODEX_HOME_DIR" \
-  -path '*/skills/.system/imagegen/SKILL.md' -print
+python3 scripts/install.py install --image-model your-image-model --yes
 ```
 
-Windows PowerShell 可使用：
-
-```powershell
-$CodexHome = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $HOME ".codex" }
-Get-ChildItem -Path $CodexHome -Filter SKILL.md -Recurse -ErrorAction SilentlyContinue |
-  Where-Object { $_.FullName -match '[\\/]skills[\/]\.system[\/]imagegen[\/]SKILL\.md$' } |
-  Select-Object -ExpandProperty FullName
-```
-
-自定义 `CODEX_HOME` 时，应在启动 Codex Desktop 之前设置它，让 MCP 读取同一份配置。
-
-### 图片模型
-
-默认模型是 `gpt-image-2`。上面的 MCP 配置使用 `env` 固定这个模型；
-如果当前 provider 使用其他模型名称，只需修改 `ROUTER_IMAGE_MODEL` 的值。
-不需要配置输出目录、超时或重试参数，MCP 会使用项目默认行为。
+使用自定义 `CODEX_HOME` 时，应在启动 Codex 前设置它；也可以用 `--config` 指定配置文件路径。
 
 ## 验证
 

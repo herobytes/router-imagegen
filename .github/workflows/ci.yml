@@ -107,6 +107,9 @@ jobs:
           python -m pip uninstall -y router-imagegen
           python -m pip install --no-deps dist-test/router_imagegen-*.whl
           router-imagegen --help
+          router-imagegen install --help
+          router-imagegen uninstall --help
+          python scripts/install.py install --help
           python -c 'from importlib.metadata import version; import router_imagegen; assert router_imagegen.__version__ == version("router-imagegen")'
 
       - name: Check whitespace errors
