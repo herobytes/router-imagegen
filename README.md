@@ -59,10 +59,6 @@ New-Item -ItemType Junction `
   -Target (Get-Location).Path | Out-Null
 ```
 
-上面的链接路径已经存在时，先按 [安装与诊断指南](docs/setup.md) 检查它指向的
-checkout，再决定是否更新。完整的 Windows Junction、虚拟环境和自定义
-`CODEX_HOME` 处理也放在该文档中。
-
 当前 Codex Desktop 使用 `~/.agents/skills` 作为用户 skill 根目录；若你的安装使用
 `$CODEX_HOME/skills`，将下面的链接路径替换为对应目录。
 
@@ -289,8 +285,6 @@ PowerShell 可将示例写成单行，或用反引号换行。
 | 响应没有图片 | provider 是否返回 `data[].b64_json`，而不是 URL 或其他字段 |
 | 编辑被拒绝 | 输入格式、mask 的 alpha 通道和尺寸是否符合限制 |
 | 自定义 `CODEX_HOME` 未生效 | 在启动 Codex Desktop 前设置变量，并确认桌面进程继承了它 |
-
-更完整的平台诊断见 [docs/setup.md](docs/setup.md)。
 
 ## 开发
 
