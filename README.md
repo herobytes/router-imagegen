@@ -1,8 +1,8 @@
 # Router ImageGen for Codex
 
-通过 Codex 用户配置中当前选中的 OpenAI-compatible provider，生成和编辑
-光栅图片。项目同时提供 Codex skill、stdio MCP server 和命令行工具；图片请求
-直接发送到该 provider 的 Image API。
+通过 Codex 用户配置中当前选中的 OpenAI-compatible provider，生成和编辑图片。
+支持 PNG、JPEG、WebP 等常见图片文件格式。项目同时提供 Codex skill、stdio MCP
+server 和命令行工具；图片请求直接发送到该 provider 的 Image API。
 
 ## 功能
 
@@ -104,13 +104,8 @@ enabled = true
 command = "/absolute/path/to/router-imagegen/.venv/bin/python"
 args = ["-m", "router_imagegen.mcp_server"]
 cwd = "/absolute/path/to/router-imagegen"
-env_vars = [
-  "CODEX_HOME",
-  "ROUTER_IMAGE_MODEL",
-  "ROUTER_IMAGE_TIMEOUT",
-  "ROUTER_IMAGE_MAX_ATTEMPTS",
-  "ROUTER_IMAGE_OUTPUT_DIR",
-]
+# 默认模型为 gpt-image-2；需要其他模型时修改此值。
+env = { ROUTER_IMAGE_MODEL = "gpt-image-2" }
 startup_timeout_sec = 30
 tool_timeout_sec = 1500
 enabled_tools = ["generate_image", "edit_image", "get_image_capabilities"]
@@ -140,14 +135,10 @@ ChatGPT 登录凭据回退取值。凭据请保存在本机用户配置中，并
 ### MCP 注册
 
 MCP 使用 stdio 传输。`command` 和 `cwd` 使用绝对路径，`command` 指向项目虚拟环境
-中的 Python。`env_vars` 只是允许 MCP 继承已经存在的环境变量，不会替变量赋值。
+中的 Python。
 
 Windows 的 TOML 路径可写成 `C:/path/to/router-imagegen/.venv/Scripts/python.exe`
 和 `C:/path/to/router-imagegen`，使用正斜杠可以避免 TOML 转义问题。
-
-如果已有同名 MCP 表，合并字段即可；不要同时保留 stdio 的 `command` 和旧 HTTP
-传输的 `url`。迁移旧图片服务时，先清理指向已删除模块的 MCP 表，详见
-[迁移指南](docs/migration.md)。
 
 ### 禁用内置 ImageGen skill
 
@@ -174,22 +165,13 @@ Get-ChildItem -Path $CodexHome -Filter SKILL.md -Recurse -ErrorAction SilentlyCo
   Select-Object -ExpandProperty FullName
 ```
 
-自定义 `CODEX_HOME` 时，应在启动 Codex Desktop 之前设置它。把 `CODEX_HOME` 写进
-MCP 的 `env_vars` 不会改变已经运行的桌面进程读取的配置位置。
+自定义 `CODEX_HOME` 时，应在启动 Codex Desktop 之前设置它，让 MCP 读取同一份配置。
 
-### 可选运行参数
+### 图片模型
 
-可通过 MCP 的 `env_vars` 转发下列变量：
-
-| 变量 | 作用 | 默认值 |
-| --- | --- | --- |
-| `ROUTER_IMAGE_MODEL` | 默认图片模型 | `gpt-image-2` |
-| `ROUTER_IMAGE_TIMEOUT` | 单次 HTTP 超时（秒） | 360 |
-| `ROUTER_IMAGE_MAX_ATTEMPTS` | 最大请求次数，范围 1-3 | 1 |
-| `ROUTER_IMAGE_OUTPUT_DIR` | 默认输出目录 | `${CODEX_HOME:-$HOME/.codex}/generated_images/router-imagegen` |
-
-重试可能产生重复计费；只有确认 provider 支持幂等或接受重复请求时，才提高
-`ROUTER_IMAGE_MAX_ATTEMPTS`。
+默认模型是 `gpt-image-2`。上面的 MCP 配置使用 `env` 固定这个模型；
+如果当前 provider 使用其他模型名称，只需修改 `ROUTER_IMAGE_MODEL` 的值。
+不需要配置输出目录、超时或重试参数，MCP 会使用项目默认行为。
 
 ## 验证
 
@@ -308,8 +290,7 @@ PowerShell 可将示例写成单行，或用反引号换行。
 | 编辑被拒绝 | 输入格式、mask 的 alpha 通道和尺寸是否符合限制 |
 | 自定义 `CODEX_HOME` 未生效 | 在启动 Codex Desktop 前设置变量，并确认桌面进程继承了它 |
 
-更完整的平台诊断见 [docs/setup.md](docs/setup.md)；替换旧图片 skill 或 MCP 时，
-按 [docs/migration.md](docs/migration.md) 清理重复注册。
+更完整的平台诊断见 [docs/setup.md](docs/setup.md)。
 
 ## 开发
 
