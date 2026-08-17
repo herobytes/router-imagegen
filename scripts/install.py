@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Install or uninstall the router-imagegen Codex integration.
 
-This entry point is intentionally stdlib-only until the project environment is
-ready. Run it from a checked-out repository:
+Run this file from a checked-out repository:
 
     python3 scripts/install.py install
     python3 scripts/install.py uninstall
@@ -21,6 +20,13 @@ from types import ModuleType
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 INSTALLER_PATH = PROJECT_ROOT / "src" / "router_imagegen" / "installer.py"
+DEFAULT_MODEL = "gpt-image-2"
+
+
+def _venv_python() -> Path:
+    if os.name == "nt":
+        return PROJECT_ROOT / ".venv" / "Scripts" / "python.exe"
+    return PROJECT_ROOT / ".venv" / "bin" / "python"
 
 
 def _load_installer() -> ModuleType:
@@ -36,70 +42,49 @@ def _load_installer() -> ModuleType:
     return module
 
 
-def _venv_python(project_root: Path) -> Path:
-    if os.name == "nt":
-        return project_root / ".venv" / "Scripts" / "python.exe"
-    return project_root / ".venv" / "bin" / "python"
-
-
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="router-imagegen-install",
         description="Install or uninstall router-imagegen for Codex.",
     )
     commands = parser.add_subparsers(dest="operation", required=True)
-
     install = commands.add_parser("install", help="configure Codex and install the skill")
-    _add_common_options(install)
     install.add_argument(
         "--image-model",
-        default="gpt-image-2",
+        default=DEFAULT_MODEL,
         help="image model passed to the MCP server (default: gpt-image-2)",
     )
-    install.add_argument(
-        "--no-bootstrap",
-        action="store_true",
-        help="do not create or update the project virtual environment",
-    )
-    install.add_argument(
-        "--builtin-skill-path",
-        help="path to the bundled imagegen skill directory",
-    )
-
-    uninstall = commands.add_parser(
+    commands.add_parser(
         "uninstall",
-        help="remove only router-imagegen-managed Codex entries",
+        help="remove router-imagegen-managed Codex entries",
     )
-    _add_common_options(uninstall)
-
     return parser
 
 
-def _add_common_options(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument(
-        "--project-root",
-        default=str(PROJECT_ROOT),
-        help="router-imagegen checkout (default: this checkout)",
+def _bootstrap() -> Path:
+    python = _venv_python()
+    if not python.is_file():
+        print(f"creating virtual environment: {python.parent.parent}")
+        subprocess.run(
+            [sys.executable, "-m", "venv", str(PROJECT_ROOT / ".venv")],
+            cwd=PROJECT_ROOT,
+            check=True,
+        )
+    print("installing router-imagegen")
+    subprocess.run(
+        [str(python), "-m", "pip", "install", "-e", str(PROJECT_ROOT)],
+        cwd=PROJECT_ROOT,
+        check=True,
     )
-    parser.add_argument(
-        "--config",
-        dest="config_path",
-        help="Codex config.toml path (default: CODEX_HOME or ~/.codex)",
-    )
-    parser.add_argument(
-        "--skill-root",
-        help="user skill root (default: ~/.agents/skills)",
-    )
-    parser.add_argument(
-        "--yes",
-        action="store_true",
-        help="confirm filesystem/configuration changes",
-    )
-    parser.add_argument(
-        "--dry-run",
-        action="store_true",
-        help="show changes without writing files or installing packages",
-    )
+    return python
+
+
+def _run_installed_cli(python: Path, operation: str, image_model: str | None = None) -> int:
+    command = [str(python), "-m", "router_imagegen.cli", operation]
+    if image_model is not None and image_model != DEFAULT_MODEL:
+        command.extend(["--image-model", image_model])
+    completed = subprocess.run(command, cwd=PROJECT_ROOT, check=False)
+    return completed.returncode
 
 
 def _print_plan(operation: str, plan: object) -> None:
@@ -119,101 +104,29 @@ def _print_plan(operation: str, plan: object) -> None:
         print("  no managed changes required")
 
 
-def _confirm_bootstrap(plan: object, venv_python: Path, *, yes: bool) -> None:
-    if yes:
-        return
-    if not sys.stdin.isatty():
-        raise RuntimeError(
-            "installation may modify Codex config, create a skill link, and "
-            "install packages; rerun with --yes in a non-interactive session"
-        )
-    print(f"  bootstrap: create/update {venv_python.parent.parent}")
-    answer = input("Apply these changes and install dependencies? [y/N] ").strip().lower()
-    if answer not in {"y", "yes"}:
-        raise RuntimeError("installation cancelled")
-
-
-def _bootstrap(project_root: Path, venv_python: Path) -> None:
-    if not venv_python.is_file():
-        print(f"creating virtual environment: {venv_python.parent.parent}")
-        subprocess.run(
-            [sys.executable, "-m", "venv", str(venv_python.parent.parent)],
-            cwd=project_root,
-            check=True,
-        )
-    print("installing router-imagegen dependencies")
-    subprocess.run(
-        [str(venv_python), "-m", "pip", "install", "-e", str(project_root)],
-        cwd=project_root,
-        check=True,
-    )
-
-
-def _install(args: argparse.Namespace, installer: ModuleType) -> int:
-    project_root = Path(args.project_root).expanduser().resolve(strict=False)
-    venv_python = _venv_python(project_root)
-    plan = installer.plan_install(
-        project_root=project_root,
-        config_path=args.config_path,
-        skill_root=args.skill_root,
-        image_model=args.image_model,
-        builtin_skill_path=args.builtin_skill_path,
-        python_command=venv_python,
-    )
-    _print_plan("install", plan)
-
-    if args.dry_run:
-        if not args.no_bootstrap:
-            print(f"  would bootstrap: {venv_python.parent.parent}")
-        return 0
-
-    if args.no_bootstrap and not venv_python.is_file():
-        raise RuntimeError(
-            f"virtual environment not found: {venv_python}; "
-            "remove --no-bootstrap or create it first"
-        )
-    needs_bootstrap = not args.no_bootstrap
-    _confirm_bootstrap(plan, venv_python, yes=args.yes)
-    if needs_bootstrap:
-        _bootstrap(project_root, venv_python)
-
-    # Re-plan after bootstrap so the MCP command path and config contents are
-    # checked against the files that will actually be written.
-    plan = installer.plan_install(
-        project_root=project_root,
-        config_path=args.config_path,
-        skill_root=args.skill_root,
-        image_model=args.image_model,
-        builtin_skill_path=args.builtin_skill_path,
-        python_command=venv_python,
-    )
-    installer.install(plan, yes=True)
-    print("install complete; restart Codex to reload the skill and MCP")
-    return 0
-
-
-def _uninstall(args: argparse.Namespace, installer: ModuleType) -> int:
-    plan = installer.plan_uninstall(
-        project_root=args.project_root,
-        config_path=args.config_path,
-        skill_root=args.skill_root,
-    )
+def _uninstall_without_venv(installer: ModuleType) -> int:
+    plan = installer.plan_uninstall(project_root=PROJECT_ROOT)
     _print_plan("uninstall", plan)
-    if args.dry_run:
-        return 0
-    installer.uninstall(plan, yes=args.yes)
+    installer.uninstall(plan)
     print("uninstall complete; the checkout and virtual environment were kept")
     return 0
 
 
 def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
-    installer = _load_installer()
     try:
         if args.operation == "install":
-            return _install(args, installer)
-        return _uninstall(args, installer)
-    except (installer.InstallerError, OSError, subprocess.CalledProcessError) as exc:
+            python = _bootstrap()
+            return _run_installed_cli(python, "install", args.image_model)
+
+        python = _venv_python()
+        if python.is_file():
+            return _run_installed_cli(python, "uninstall")
+        return _uninstall_without_venv(_load_installer())
+    except (OSError, subprocess.CalledProcessError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    except RuntimeError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
 

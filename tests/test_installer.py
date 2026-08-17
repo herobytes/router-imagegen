@@ -1,15 +1,12 @@
 from __future__ import annotations
 
-import os
 import sys
 import tempfile
 import tomllib
 import unittest
 from pathlib import Path
-from unittest import mock
 
 from router_imagegen.installer import (
-    InstallerConfirmationRequired,
     InstallerError,
     install,
     plan_install,
@@ -53,7 +50,7 @@ class InstallerTests(unittest.TestCase):
     def test_install_is_idempotent_and_uninstall_preserves_user_config(self) -> None:
         first = self.plan()
         self.assertTrue(first.changed)
-        install(first, yes=True)
+        install(first)
 
         installed = self.config_path.read_text(encoding="utf-8")
         parsed = tomllib.loads(installed)
@@ -68,7 +65,7 @@ class InstallerTests(unittest.TestCase):
 
         second = self.plan()
         self.assertFalse(second.changed)
-        install(second, yes=True)
+        install(second)
 
         removed = plan_uninstall(
             project_root=self.project_root,
@@ -76,22 +73,13 @@ class InstallerTests(unittest.TestCase):
             skill_root=self.skill_root,
         )
         self.assertTrue(removed.changed)
-        uninstall(removed, yes=True)
+        uninstall(removed)
         self.assertEqual(
             self.config_path.read_text(encoding="utf-8"),
             self.original_config,
         )
         self.assertFalse(link.exists() or link.is_symlink())
         self.assertTrue(self.project_root.exists())
-
-    def test_dry_run_does_not_write_or_link(self) -> None:
-        plan = self.plan()
-        install(plan, dry_run=True)
-        self.assertEqual(
-            self.config_path.read_text(encoding="utf-8"),
-            self.original_config,
-        )
-        self.assertFalse((self.skill_root / "router-imagegen").exists())
 
     def test_unmanaged_mcp_conflict_fails_closed(self) -> None:
         conflict = self.original_config + (
@@ -118,12 +106,6 @@ class InstallerTests(unittest.TestCase):
         with self.assertRaisesRegex(InstallerError, "experimental_bearer_token"):
             self.plan()
 
-    def test_noninteractive_mutation_requires_confirmation(self) -> None:
-        plan = self.plan()
-        with mock.patch("router_imagegen.installer.sys.stdin.isatty", return_value=False):
-            with self.assertRaises(InstallerConfirmationRequired):
-                install(plan)
-
     def test_foreign_skill_path_is_never_replaced(self) -> None:
         link = self.skill_root / "router-imagegen"
         link.parent.mkdir(parents=True)
@@ -146,7 +128,7 @@ class InstallerTests(unittest.TestCase):
             skill_root=self.skill_root,
         )
         self.assertFalse(plan.changed)
-        uninstall(plan, yes=True)
+        uninstall(plan)
         self.assertTrue(link.is_symlink())
         self.assertEqual(link.resolve(), foreign.resolve())
 

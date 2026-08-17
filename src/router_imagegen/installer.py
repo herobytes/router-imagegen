@@ -13,9 +13,8 @@ import os
 import re
 import stat
 import subprocess
-import sys
 import tempfile
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -42,10 +41,6 @@ END_MARKER = "# <<< router-imagegen managed block <<<"
 
 class InstallerError(RuntimeError):
     """Raised when an install operation is invalid or unsafe."""
-
-
-class InstallerConfirmationRequired(InstallerError):
-    """Raised when a mutating operation was not explicitly confirmed."""
 
 
 @dataclass(frozen=True)
@@ -116,16 +111,6 @@ class UninstallPlan:
     @property
     def changed(self) -> bool:
         return self.config_changed or self.link_action == "remove"
-
-
-@dataclass(frozen=True)
-class OperationResult:
-    """Result returned after applying or previewing a plan."""
-
-    operation: str
-    changed: bool
-    dry_run: bool
-    plan: InstallPlan | UninstallPlan
 
 
 def resolve_codex_home(
@@ -416,20 +401,13 @@ def plan_install(
 
 def install(
     plan: InstallPlan | None = None,
-    *,
-    dry_run: bool = False,
-    yes: bool = False,
-    confirm: Callable[[InstallPlan], bool] | None = None,
     **kwargs: Any,
-) -> OperationResult:
-    """Apply an installation, requiring confirmation unless yes is true."""
+) -> InstallPlan:
+    """Apply an installation plan immediately."""
 
     resolved = plan if plan is not None else plan_install(**kwargs)
-    if dry_run:
-        return OperationResult("install", resolved.changed, True, resolved)
-    _require_confirmation(resolved, yes=yes, confirm=confirm)
     _apply_install(resolved)
-    return OperationResult("install", resolved.changed, False, resolved)
+    return resolved
 
 
 def plan_uninstall(
@@ -485,20 +463,13 @@ def plan_uninstall(
 
 def uninstall(
     plan: UninstallPlan | None = None,
-    *,
-    dry_run: bool = False,
-    yes: bool = False,
-    confirm: Callable[[UninstallPlan], bool] | None = None,
     **kwargs: Any,
-) -> OperationResult:
-    """Remove the managed TOML block and managed skill link."""
+) -> UninstallPlan:
+    """Remove the managed TOML block and managed skill link immediately."""
 
     resolved = plan if plan is not None else plan_uninstall(**kwargs)
-    if dry_run:
-        return OperationResult("uninstall", resolved.changed, True, resolved)
-    _require_confirmation(resolved, yes=yes, confirm=confirm)
     _apply_uninstall(resolved)
-    return OperationResult("uninstall", resolved.changed, False, resolved)
+    return resolved
 
 
 def render_managed_block(options: InstallOptions) -> str:
@@ -783,30 +754,6 @@ def _apply_uninstall(plan: UninstallPlan) -> None:
         raise
 
 
-def _require_confirmation(
-    plan: InstallPlan | UninstallPlan,
-    *,
-    yes: bool,
-    confirm: Callable[[Any], bool] | None,
-) -> None:
-    if yes or not plan.changed:
-        return
-    if confirm is not None:
-        if confirm(plan):
-            return
-        raise InstallerConfirmationRequired("operation cancelled")
-    if not sys.stdin.isatty():
-        raise InstallerConfirmationRequired(
-            "mutating operation requires yes=True (or --yes) "
-            "in a non-interactive session"
-        )
-    answer = input(
-        "Apply the planned router-imagegen changes? [y/N] "
-    ).strip().lower()
-    if answer not in {"y", "yes"}:
-        raise InstallerConfirmationRequired("operation cancelled")
-
-
 def _reject_unmanaged_conflicts(text: str, options: InstallOptions) -> None:
     parsed = _parse_toml(text, Path("<config>"))
     mcp_servers = parsed.get("mcp_servers")
@@ -1007,10 +954,8 @@ __all__ = [
     "FileChange",
     "InstallOptions",
     "InstallPlan",
-    "InstallerConfirmationRequired",
     "InstallerError",
     "MCP_SERVER_ID",
-    "OperationResult",
     "ProviderInfo",
     "SKILL_NAME",
     "START_MARKER",

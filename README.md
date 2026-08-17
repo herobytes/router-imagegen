@@ -34,33 +34,33 @@ provider 的实际模型名称、尺寸、质量和透明背景能力由服务�
 macOS / Linux：
 
 ```bash
-python3 scripts/install.py install --yes
+python3 scripts/install.py install
 ```
 
 Windows PowerShell：
 
 ```powershell
-py -3 scripts/install.py install --yes
+py -3 scripts/install.py install
 ```
 
 安装脚本会创建或更新项目 `.venv`、安装依赖、注册 `router_image` MCP、创建用户 skill 链接，
 并禁用内置的 `imagegen` skill。它只读取当前选中的 provider，不会修改 `model_provider` 或 API key。
 
-使用 `--dry-run` 只查看变更；去掉 `--yes` 可在交互终端中逐步确认。卸载时使用：
+卸载时使用：
 
 ```bash
-python3 scripts/install.py uninstall --yes
+python3 scripts/install.py uninstall
 ```
 
 Windows 使用：
 
 ```powershell
-py -3 scripts/install.py uninstall --yes
+py -3 scripts/install.py uninstall
 ```
 
 安装完成后，也可以使用已安装的命令更新或卸载：
-`router-imagegen install --image-model your-image-model --yes`、
-`router-imagegen uninstall --yes`。
+`router-imagegen install --image-model your-image-model`、
+`router-imagegen uninstall`。
 
 安装脚本必须从本地 checkout 执行，不使用 `curl | bash`。把仓库或 skill 链接交给 AI 后，
 AI 可以发现并提出这些命令，但修改用户配置、创建链接和安装依赖仍可能需要宿主授权。
@@ -94,10 +94,10 @@ experimental_bearer_token = "replace-with-your-provider-key"
 默认图片模型是 `gpt-image-2`。需要其他模型时，在安装命令中加入：
 
 ```bash
-python3 scripts/install.py install --image-model your-image-model --yes
+python3 scripts/install.py install --image-model your-image-model
 ```
 
-使用自定义 `CODEX_HOME` 时，应在启动 Codex 前设置它；也可以用 `--config` 指定配置文件路径。
+使用自定义 `CODEX_HOME` 时，应在启动 Codex 前设置它。
 
 ## 验证
 

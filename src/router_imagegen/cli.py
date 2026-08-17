@@ -92,29 +92,20 @@ def build_parser() -> argparse.ArgumentParser:
     install = subparsers.add_parser(
         "install", help="Configure the Codex skill and MCP for an existing checkout"
     )
-    _add_install_arguments(install, include_model=True, include_builtin=True)
+    _add_install_arguments(install, include_model=True)
     install.set_defaults(handler=_run_install)
 
     uninstall = subparsers.add_parser(
         "uninstall", help="Remove only router-imagegen-managed Codex entries"
     )
-    _add_install_arguments(uninstall, include_model=False, include_builtin=False)
+    _add_install_arguments(uninstall, include_model=False)
     uninstall.set_defaults(handler=_run_uninstall)
     return parser
 
 
 def _add_install_arguments(
-    parser: argparse.ArgumentParser, *, include_model: bool, include_builtin: bool
+    parser: argparse.ArgumentParser, *, include_model: bool
 ) -> None:
-    parser.add_argument("--project-root", help="router-imagegen checkout")
-    parser.add_argument("--config", dest="config_path", help="Codex config.toml path")
-    parser.add_argument("--skill-root", help="user skill root")
-    if include_builtin:
-        parser.add_argument(
-            "--builtin-skill-path", help="bundled imagegen skill directory"
-        )
-    parser.add_argument("--yes", action="store_true", help="confirm changes")
-    parser.add_argument("--dry-run", action="store_true", help="show changes only")
     if include_model:
         parser.add_argument(
             "--image-model", default=DEFAULT_MODEL, help="image model (default: gpt-image-2)"
@@ -436,11 +427,6 @@ def _run_capabilities(_args: argparse.Namespace) -> int:
     return 0
 
 
-def _integration_project_root(args: argparse.Namespace) -> Path | None:
-    value = getattr(args, "project_root", None)
-    return Path(value).expanduser().resolve(strict=False) if value else None
-
-
 def _print_integration_plan(operation: str, plan: Any) -> None:
     print(f"{operation}:")
     provider = getattr(plan, "provider", None)
@@ -460,31 +446,19 @@ def _print_integration_plan(operation: str, plan: Any) -> None:
 
 def _run_install(args: argparse.Namespace) -> int:
     plan = plan_install(
-        project_root=_integration_project_root(args),
-        config_path=args.config_path,
-        skill_root=args.skill_root,
         image_model=args.image_model,
-        builtin_skill_path=args.builtin_skill_path,
         python_command=sys.executable,
     )
     _print_integration_plan("install", plan)
-    if args.dry_run:
-        return 0
-    install_integration(plan, yes=args.yes)
+    install_integration(plan)
     print("install complete; restart Codex to reload the skill and MCP")
     return 0
 
 
 def _run_uninstall(args: argparse.Namespace) -> int:
-    plan = plan_uninstall(
-        project_root=_integration_project_root(args),
-        config_path=args.config_path,
-        skill_root=args.skill_root,
-    )
+    plan = plan_uninstall()
     _print_integration_plan("uninstall", plan)
-    if args.dry_run:
-        return 0
-    uninstall_integration(plan, yes=args.yes)
+    uninstall_integration(plan)
     print("uninstall complete; the checkout and virtual environment were kept")
     return 0
 

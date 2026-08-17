@@ -17,11 +17,11 @@ enabled, tell the user to complete the disable-and-restart step or invoke
 ## Installation
 
 When the user explicitly asks to install or remove this skill, run the local
-checkout's `scripts/install.py` with the user's confirmation. The script owns
-the MCP and skill entries it writes and never changes the selected provider or
-its credential. Use `python3 scripts/install.py install --yes` on macOS/Linux or
-`py -3 scripts/install.py install --yes` on Windows; use `uninstall` to remove
-the managed entries. Do not execute installer code directly from a remote URL.
+checkout's `scripts/install.py`. The script owns the MCP and skill entries it
+writes and never changes the selected provider or its credential. Use
+`python3 scripts/install.py install` on macOS/Linux or
+`py -3 scripts/install.py install` on Windows; use `uninstall` to remove the
+managed entries. Do not execute installer code directly from a remote URL.
 
 ## Execution Order
 
