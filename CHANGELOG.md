@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Removed the `moderation` option from the skill, MCP tools, CLI, batch jobs,
+  and Python request client. Router ImageGen no longer selects or sends a
+  provider moderation mode; provider and host policies remain authoritative.
+
 ### Documentation
 
 - Reorganized the README around user-level Codex configuration, MCP setup, and

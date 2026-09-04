@@ -142,10 +142,15 @@ PNG. The selected provider ultimately determines model and parameter support.
 
 MCP parameter names are exact:
 `generate_image(prompt, model, size, quality, n, background, output_format,
-output_compression, moderation, output_dir, filename)`. `edit_image` adds
+output_compression, output_dir, filename)`. `edit_image` adds
 `images`, `mask`, and `input_fidelity`. `images` is an ordered list of
 absolute local paths. A single `filename` with `n > 1` produces numbered
 siblings.
+
+This skill and its local client do not implement content moderation or send a
+moderation mode with image requests. The selected provider and Codex host may
+still apply their own policies and return a refusal; report those provider or
+host errors accurately rather than presenting them as a local skill decision.
 
 ## CLI Examples
 

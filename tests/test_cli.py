@@ -69,7 +69,22 @@ class CliTests(unittest.TestCase):
         self.assertTrue(payload["endpoint"].endswith("/v1/images/generations"))
         self.assertEqual(payload["provider"], "primary_router")
         self.assertEqual(payload["prompt"], "Primary request: a cat")
+        self.assertNotIn("moderation", payload)
         self.assertNotIn("cli-test-secret", stdout)
+
+    def test_generate_rejects_removed_moderation_option(self) -> None:
+        with self.assertRaises(SystemExit) as raised:
+            self.invoke(
+                [
+                    "generate",
+                    "--prompt",
+                    "a cat",
+                    "--moderation",
+                    "low",
+                    "--dry-run",
+                ]
+            )
+        self.assertEqual(raised.exception.code, 2)
 
     def test_edit_dry_run_lists_inputs(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -95,7 +110,8 @@ class CliTests(unittest.TestCase):
             jobs = Path(temporary) / "jobs.jsonl"
             jobs.write_text(
                 "a cat\n"
-                '{"prompt":"a dog","out":"dog.png","size":"1024x1024"}\n',
+                '{"prompt":"a dog","out":"dog.png","size":"1024x1024",'
+                '"moderation":"low"}\n',
                 encoding="utf-8",
             )
             out_dir = Path(temporary) / "out"
@@ -114,6 +130,7 @@ class CliTests(unittest.TestCase):
         self.assertEqual(code, 0, stderr)
         self.assertEqual(stdout.count('"job"'), 2)
         self.assertIn("dog.png", stdout)
+        self.assertNotIn("moderation", stdout)
 
     def test_invalid_size_returns_error(self) -> None:
         code, _stdout, stderr = self.invoke(

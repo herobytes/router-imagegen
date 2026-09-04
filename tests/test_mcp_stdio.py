@@ -49,6 +49,10 @@ class McpStdioTests(unittest.TestCase):
                         names,
                         {"generate_image", "edit_image", "get_image_capabilities"},
                     )
+                    tools = {tool.name: tool for tool in listed.tools}
+                    for name in ("generate_image", "edit_image"):
+                        properties = tools[name].inputSchema.get("properties", {})
+                        self.assertNotIn("moderation", properties)
                     result = await session.call_tool("get_image_capabilities", {})
                     self.assertFalse(result.isError)
                     text = "\n".join(

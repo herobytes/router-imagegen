@@ -38,7 +38,6 @@ class ValidationTests(unittest.TestCase):
                 background="transparent",
                 output_format="png",
                 output_compression=None,
-                moderation=None,
             )
 
     def test_snapshot_model_uses_gpt_image_2_rules(self) -> None:
@@ -53,7 +52,6 @@ class ValidationTests(unittest.TestCase):
                 background="transparent",
                 output_format="png",
                 output_compression=None,
-                moderation=None,
             )
 
     def test_rejects_non_integer_variant_count_cleanly(self) -> None:
@@ -66,7 +64,6 @@ class ValidationTests(unittest.TestCase):
                 background=None,
                 output_format="png",
                 output_compression=None,
-                moderation=None,
             )
 
     def test_accepts_transparency_on_compatible_model(self) -> None:
@@ -78,7 +75,6 @@ class ValidationTests(unittest.TestCase):
             background="transparent",
             output_format="webp",
             output_compression=90,
-            moderation="auto",
             input_fidelity="high",
         )
 
@@ -91,7 +87,6 @@ class ValidationTests(unittest.TestCase):
             background=None,
             output_format="png",
             output_compression=None,
-            moderation=None,
         )
 
     def test_rejects_output_compression_for_png(self) -> None:
@@ -104,7 +99,6 @@ class ValidationTests(unittest.TestCase):
                 background=None,
                 output_format="png",
                 output_compression=80,
-                moderation=None,
             )
 
     def test_validates_input_files(self) -> None:

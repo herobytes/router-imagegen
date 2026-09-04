@@ -33,7 +33,6 @@ QUALITIES = {"low", "medium", "high", "auto"}
 BACKGROUNDS = {"transparent", "opaque", "auto"}
 OUTPUT_FORMATS = {"png", "jpeg", "webp"}
 INPUT_FIDELITIES = {"low", "high"}
-MODERATION_LEVELS = {"auto", "low"}
 INPUT_IMAGE_FORMATS = {"PNG", "JPEG", "WEBP"}
 IMAGE_MIME_TYPES = {
     "PNG": "image/png",
@@ -107,7 +106,6 @@ def validate_request_options(
     background: str | None,
     output_format: str,
     output_compression: int | None,
-    moderation: str | None,
     input_fidelity: str | None = None,
 ) -> None:
     if not isinstance(model, str) or not model:
@@ -120,8 +118,6 @@ def validate_request_options(
         raise ValueError("quality must be a string")
     if background is not None and not isinstance(background, str):
         raise ValueError("background must be a string")
-    if moderation is not None and not isinstance(moderation, str):
-        raise ValueError("moderation must be a string")
     if input_fidelity is not None and not isinstance(input_fidelity, str):
         raise ValueError("input_fidelity must be a string")
     if output_compression is not None and (
@@ -139,8 +135,6 @@ def validate_request_options(
         raise ValueError("output_compression must be between 0 and 100")
     if output_compression is not None and output_format == "png":
         raise ValueError("output_compression is only supported for jpeg or webp")
-    if moderation is not None and moderation not in MODERATION_LEVELS:
-        raise ValueError("moderation must be auto or low")
     if input_fidelity is not None and input_fidelity not in INPUT_FIDELITIES:
         raise ValueError("input_fidelity must be low or high")
     if background == "transparent" and output_format not in {"png", "webp"}:

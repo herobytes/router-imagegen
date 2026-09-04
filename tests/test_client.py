@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import inspect
 import io
 import os
 import tempfile
@@ -64,11 +65,17 @@ class ClientTests(unittest.TestCase):
             quality="high",
             output_format="jpg",
             output_compression=80,
-            moderation="low",
         )
         self.assertEqual(payload["output_format"], "jpeg")
         self.assertEqual(payload["n"], 2)
         self.assertNotIn("background", payload)
+        self.assertNotIn("moderation", payload)
+
+    def test_request_builders_do_not_expose_moderation(self) -> None:
+        client = self.client()
+        for builder in (client.build_generate_payload, client.build_edit_request):
+            with self.subTest(builder=builder.__name__):
+                self.assertNotIn("moderation", inspect.signature(builder).parameters)
 
     def test_decodes_base64_generation_response(self) -> None:
         client = self.client()

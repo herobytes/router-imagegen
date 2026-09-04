@@ -33,6 +33,8 @@ class ClientHttpTests(unittest.TestCase):
             ImageApiHandler.received_paths,
             ["/v1/images/generations", "/v1/images/edits"],
         )
+        self.assertNotIn(b'"moderation"', ImageApiHandler.received_bodies[0])
+        self.assertNotIn(b'name="moderation"', ImageApiHandler.received_bodies[1])
         self.assertIn(
             b'Content-Disposition: form-data; name="image[]"',
             ImageApiHandler.received_bodies[1],

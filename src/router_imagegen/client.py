@@ -227,7 +227,6 @@ class RouterImageClient:
         background: str | None = None,
         output_format: str = DEFAULT_OUTPUT_FORMAT,
         output_compression: int | None = None,
-        moderation: str | None = None,
     ) -> dict[str, Any]:
         prompt = prompt.strip()
         if not prompt:
@@ -241,7 +240,6 @@ class RouterImageClient:
             background=background,
             output_format=output_format,
             output_compression=output_compression,
-            moderation=moderation,
         )
         return compact_dict(
             {
@@ -253,7 +251,6 @@ class RouterImageClient:
                 "background": background,
                 "output_format": output_format,
                 "output_compression": output_compression,
-                "moderation": moderation,
             }
         )
 
@@ -283,7 +280,6 @@ class RouterImageClient:
         output_format: str = DEFAULT_OUTPUT_FORMAT,
         output_compression: int | None = None,
         input_fidelity: str | None = None,
-        moderation: str | None = None,
     ) -> tuple[MultipartBody, str, dict[str, Any]]:
         prompt = prompt.strip()
         if not prompt:
@@ -299,7 +295,6 @@ class RouterImageClient:
             background=background,
             output_format=output_format,
             output_compression=output_compression,
-            moderation=moderation,
             input_fidelity=input_fidelity,
         )
         request_fields = compact_dict(
@@ -313,7 +308,6 @@ class RouterImageClient:
                 "output_format": output_format,
                 "output_compression": output_compression,
                 "input_fidelity": input_fidelity,
-                "moderation": moderation,
             }
         )
         fields = [(name, str(value)) for name, value in request_fields.items()]

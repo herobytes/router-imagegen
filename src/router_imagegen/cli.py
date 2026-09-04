@@ -49,7 +49,6 @@ REQUEST_FIELDS = (
     "background",
     "output_format",
     "output_compression",
-    "moderation",
 )
 
 
@@ -130,7 +129,6 @@ def _add_common_arguments(parser: argparse.ArgumentParser, *, include_prompt: bo
         choices=["png", "jpeg", "jpg", "webp"],
     )
     parser.add_argument("--output-compression", type=int)
-    parser.add_argument("--moderation", choices=["auto", "low"])
     parser.add_argument("--out", default=DEFAULT_OUTPUT_PATH)
     parser.add_argument("--out-dir")
     parser.add_argument("--force", action="store_true")
@@ -194,7 +192,6 @@ def _request_args(args: argparse.Namespace, prompt: str) -> dict[str, Any]:
             "background": args.background,
             "output_format": normalize_output_format(args.output_format),
             "output_compression": args.output_compression,
-            "moderation": args.moderation,
         }
     )
 

@@ -53,7 +53,6 @@ def generate_image(
     background: str | None = None,
     output_format: str = DEFAULT_OUTPUT_FORMAT,
     output_compression: int | None = None,
-    moderation: str | None = None,
     output_dir: str | None = None,
     filename: str | None = None,
 ) -> CallToolResult:
@@ -81,7 +80,6 @@ def generate_image(
         background=background,
         output_format=output_format,
         output_compression=output_compression,
-        moderation=moderation,
     )
     paths = build_output_paths(
         count=len(response.images),
@@ -107,7 +105,6 @@ def edit_image(
     output_format: str = DEFAULT_OUTPUT_FORMAT,
     output_compression: int | None = None,
     input_fidelity: str | None = None,
-    moderation: str | None = None,
     output_dir: str | None = None,
     filename: str | None = None,
 ) -> CallToolResult:
@@ -139,7 +136,6 @@ def edit_image(
         output_format=output_format,
         output_compression=output_compression,
         input_fidelity=input_fidelity,
-        moderation=moderation,
     )
     paths = build_output_paths(
         count=len(response.images),
