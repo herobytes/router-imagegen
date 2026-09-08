@@ -2,9 +2,13 @@ from __future__ import annotations
 
 import sys
 import tempfile
-import tomllib
 import unittest
 from pathlib import Path
+
+try:
+    import tomllib
+except ImportError:
+    import tomli as tomllib  # type: ignore[no-redef]
 
 from router_imagegen.installer import (
     InstallerError,

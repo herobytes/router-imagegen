@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Use the Python 3.10 `tomli` compatibility dependency in installer tests
+  instead of importing the Python 3.11-only `tomllib` module unconditionally.
+
 ### Changed
 
 - Removed the `moderation` option from the skill, MCP tools, CLI, batch jobs,
