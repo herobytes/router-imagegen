@@ -28,13 +28,18 @@ from .outputs import (
 )
 from .prompting import PROMPT_FIELDS, augment_prompt
 from .validation import (
+    DEFAULT_EDIT_MODEL,
+    DEFAULT_EDIT_QUALITY,
+    DEFAULT_GENERATE_MODEL,
     DEFAULT_MODEL,
+    DEFAULT_MODEL_PROFILE,
     DEFAULT_OUTPUT_FORMAT,
     DEFAULT_QUALITY,
     DEFAULT_SIZE,
     MAX_BATCH_JOBS,
     compact_dict,
     normalize_output_format,
+    resolve_image_model,
 )
 
 
@@ -43,6 +48,7 @@ DEFAULT_CONCURRENCY = 5
 
 REQUEST_FIELDS = (
     "model",
+    "model_profile",
     "n",
     "size",
     "quality",
@@ -69,6 +75,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     edit = subparsers.add_parser("edit", help="Edit one or more images")
     _add_common_arguments(edit)
+    edit.set_defaults(quality=DEFAULT_EDIT_QUALITY)
     edit.add_argument("--image", action="append", required=True, help="Input image; repeatable")
     edit.add_argument("--mask", help="Optional mask applied to the first input image")
     edit.add_argument("--input-fidelity", choices=["low", "high"])
@@ -107,7 +114,9 @@ def _add_install_arguments(
 ) -> None:
     if include_model:
         parser.add_argument(
-            "--image-model", default=DEFAULT_MODEL, help="image model (default: gpt-image-2)"
+            "--image-model",
+            default=DEFAULT_MODEL,
+            help="fixed image model or auto routing (default: auto)",
         )
 
 
@@ -116,8 +125,12 @@ def _add_common_arguments(parser: argparse.ArgumentParser, *, include_prompt: bo
         prompt_group = parser.add_mutually_exclusive_group(required=True)
         prompt_group.add_argument("--prompt")
         prompt_group.add_argument("--prompt-file")
+    parser.add_argument("--model", help="image model or auto routing")
     parser.add_argument(
-        "--model", default=os.getenv("ROUTER_IMAGE_MODEL", DEFAULT_MODEL)
+        "--model-profile",
+        choices=["auto", "speed", "precision"],
+        default=DEFAULT_MODEL_PROFILE,
+        help="local automatic-routing preference (default: auto)",
     )
     parser.add_argument("--n", type=int, default=1)
     parser.add_argument("--size", default=DEFAULT_SIZE)
@@ -137,8 +150,19 @@ def _add_common_arguments(parser: argparse.ArgumentParser, *, include_prompt: bo
     parser.add_argument("--max-attempts", type=int)
     parser.add_argument("--downscale-max-dim", type=int)
     parser.add_argument("--downscale-suffix", default="-web")
-    parser.add_argument("--no-augment", dest="augment", action="store_false")
-    parser.set_defaults(augment=True)
+    prompt_mode = parser.add_mutually_exclusive_group()
+    prompt_mode.add_argument(
+        "--augment",
+        action="store_true",
+        help="explicitly structure the prompt using supplied prompt fields",
+    )
+    prompt_mode.add_argument(
+        "--no-augment",
+        dest="augment",
+        action="store_false",
+        help="force prompt pass-through even when structured fields are supplied",
+    )
+    parser.set_defaults(augment=None)
 
     parser.add_argument("--use-case")
     parser.add_argument("--asset-type")
@@ -181,11 +205,19 @@ def _prompt_fields(args: argparse.Namespace) -> dict[str, str]:
     )
 
 
+def _prepare_prompt(args: argparse.Namespace, prompt: str | None = None) -> str:
+    source = _read_prompt(args) if prompt is None else prompt
+    fields = _prompt_fields(args)
+    enabled = args.augment if args.augment is not None else bool(fields)
+    return augment_prompt(source, fields, enabled=enabled)
+
+
 def _request_args(args: argparse.Namespace, prompt: str) -> dict[str, Any]:
     return compact_dict(
         {
             "prompt": prompt,
             "model": args.model,
+            "model_profile": args.model_profile,
             "n": args.n,
             "size": args.size,
             "quality": args.quality,
@@ -198,9 +230,7 @@ def _request_args(args: argparse.Namespace, prompt: str) -> dict[str, Any]:
 
 def _run_generate(args: argparse.Namespace) -> int:
     client = _client(args)
-    prompt = augment_prompt(
-        _read_prompt(args), _prompt_fields(args), enabled=args.augment
-    )
+    prompt = _prepare_prompt(args)
     request = _request_args(args, prompt)
     payload = client.build_generate_payload(**request)
     paths = build_output_paths(
@@ -232,9 +262,7 @@ def _run_generate(args: argparse.Namespace) -> int:
 
 def _run_edit(args: argparse.Namespace) -> int:
     client = _client(args)
-    prompt = augment_prompt(
-        _read_prompt(args), _prompt_fields(args), enabled=args.augment
-    )
+    prompt = _prepare_prompt(args)
     request = {
         **_request_args(args, prompt),
         "images": args.image,
@@ -298,9 +326,8 @@ def _run_batch(args: argparse.Namespace) -> int:
             if not isinstance(value, str):
                 raise ValueError(f"job {index} prompt field {field} must be a string")
         prompt_value = job["prompt"]
-        prompt = augment_prompt(
-            prompt_value, prompt_fields, enabled=args.augment
-        )
+        enabled = args.augment if args.augment is not None else bool(prompt_fields)
+        prompt = augment_prompt(prompt_value, prompt_fields, enabled=enabled)
         request = {**base_request, "prompt": prompt}
         request.update(compact_dict({field: job.get(field) for field in REQUEST_FIELDS}))
         request["output_format"] = normalize_output_format(request.get("output_format"))
@@ -404,6 +431,7 @@ def _run_batch(args: argparse.Namespace) -> int:
 
 def _run_capabilities(_args: argparse.Namespace) -> int:
     client = RouterImageClient()
+    configured_model = os.getenv("ROUTER_IMAGE_MODEL", DEFAULT_MODEL)
     _print_json(
         {
             "operations": ["generate", "edit", "generate-batch"],
@@ -411,9 +439,34 @@ def _run_capabilities(_args: argparse.Namespace) -> int:
             "base_url": client.base_url,
             "credential_configured": bool(client.api_key),
             "credential_source": client.api_key_source,
-            "default_model": DEFAULT_MODEL,
+            "default_model": configured_model,
+            "effective_models": {
+                "generate": resolve_image_model(
+                    "generate",
+                    configured_model=configured_model,
+                    model_profile=DEFAULT_MODEL_PROFILE,
+                ),
+                "edit": resolve_image_model(
+                    "edit",
+                    configured_model=configured_model,
+                    model_profile=DEFAULT_MODEL_PROFILE,
+                ),
+            },
+            "model_profiles": {
+                "auto": {
+                    "generate": DEFAULT_GENERATE_MODEL,
+                    "edit": DEFAULT_EDIT_MODEL,
+                },
+                "speed": DEFAULT_GENERATE_MODEL,
+                "precision": DEFAULT_EDIT_MODEL,
+            },
             "default_size": DEFAULT_SIZE,
             "default_quality": DEFAULT_QUALITY,
+            "effective_qualities": {
+                "generate": DEFAULT_QUALITY,
+                "edit": DEFAULT_EDIT_QUALITY,
+            },
+            "qualities": ["low", "medium", "high", "xhigh", "max", "auto"],
             "formats": ["png", "jpeg", "webp"],
             "max_input_images": 16,
             "max_images_per_request": 10,

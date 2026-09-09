@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-09-09
+
+### Added
+
+- Added local `auto`, `speed`, and `precision` model profiles. Automatic
+  generation defaults to GPT Image 2.5 Flare and editing defaults to GPT Image
+  2.5 Sunburst, while explicit model and `ROUTER_IMAGE_MODEL` pins take priority.
+- Added `xhigh` and `max` quality support for GPT Image 2.5 models.
+- Added cross-platform `install` and `uninstall` commands for configuring the
+  Codex MCP, skill link, and selected image model without changing provider
+  credentials.
+
 ### Fixed
 
 - Use the Python 3.10 `tomli` compatibility dependency in installer tests
@@ -14,6 +26,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Prompts now pass through unchanged by default except for surrounding
+  whitespace. Structured augmentation requires explicit CLI fields or
+  `--augment`, and `--no-augment` remains as a force-pass-through override.
+- Changed the default edit quality from `medium` to `high`; generation remains
+  `medium`, and explicit quality values continue to take priority.
 - Removed the `moderation` option from the skill, MCP tools, CLI, batch jobs,
   and Python request client. Router ImageGen no longer selects or sends a
   provider moderation mode; provider and host policies remain authoritative.
@@ -22,12 +39,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Reorganized the README around user-level Codex configuration, MCP setup, and
   disabling the bundled image generation skill.
-
-### Added
-
-- Added cross-platform `install` and `uninstall` commands for configuring the
-  Codex MCP, skill link, and selected image model without changing provider
-  credentials.
 
 ## [0.3.0] - 2026-08-15
 

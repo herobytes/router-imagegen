@@ -17,7 +17,9 @@ from router_imagegen.client import (
     ImageGenerationError,
     encode_multipart,
     normalize_base_url,
+    USER_AGENT,
 )
+from router_imagegen import __version__
 from router_imagegen.codex_config import CodexProviderConfigError
 from tests.config_helpers import write_codex_config
 
@@ -30,8 +32,13 @@ PNG_BYTES = base64.b64decode(
 class ClientTests(unittest.TestCase):
     def setUp(self) -> None:
         self.codex_home = tempfile.TemporaryDirectory()
+        self.model_environment = mock.patch.dict(
+            os.environ, {"ROUTER_IMAGE_MODEL": "auto"}
+        )
+        self.model_environment.start()
 
     def tearDown(self) -> None:
+        self.model_environment.stop()
         self.codex_home.cleanup()
 
     def client(self, *, token: str = "test", **kwargs: object) -> RouterImageClient:
@@ -59,7 +66,7 @@ class ClientTests(unittest.TestCase):
     def test_generate_payload_contains_supported_fields(self) -> None:
         client = self.client()
         payload = client.build_generate_payload(
-            prompt="a cat",
+            prompt="  第一行\n第二行  保留空格  ",
             n=2,
             size="1024x1024",
             quality="high",
@@ -68,8 +75,55 @@ class ClientTests(unittest.TestCase):
         )
         self.assertEqual(payload["output_format"], "jpeg")
         self.assertEqual(payload["n"], 2)
+        self.assertEqual(payload["model"], "gpt-image-2.5-flare")
+        self.assertEqual(payload["prompt"], "第一行\n第二行  保留空格")
         self.assertNotIn("background", payload)
         self.assertNotIn("moderation", payload)
+        self.assertNotIn("model_profile", payload)
+
+    def test_edit_defaults_to_sunburst_and_never_sends_auto(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            image = Path(temporary) / "input.png"
+            image.write_bytes(PNG_BYTES)
+            body, _content_type, preview = self.client().build_edit_request(
+                prompt="  只改背景  ",
+                images=[image],
+                model="auto",
+                size="1024x1024",
+            )
+            encoded = b"".join(body)
+        self.assertEqual(preview["model"], "gpt-image-2.5-sunburst")
+        self.assertEqual(preview["quality"], "high")
+        self.assertEqual(preview["prompt"], "只改背景")
+        self.assertNotIn(b'name="model"\r\n\r\nauto', encoded)
+        self.assertNotIn(b'name="model_profile"', encoded)
+
+    def test_request_model_overrides_configured_model_and_explicit_auto(self) -> None:
+        client = self.client()
+        with mock.patch.dict(os.environ, {"ROUTER_IMAGE_MODEL": "gpt-image-2"}):
+            configured = client.build_generate_payload(prompt="configured")
+            configured_precision = client.build_generate_payload(
+                prompt="configured precision", model_profile="precision"
+            )
+            explicit = client.build_generate_payload(
+                prompt="explicit",
+                model="gpt-image-2.5-sunburst",
+                model_profile="speed",
+            )
+            automatic = client.build_generate_payload(
+                prompt="automatic", model="auto", model_profile="speed"
+            )
+            precision = client.build_generate_payload(
+                prompt="precision", model="auto", model_profile="precision"
+            )
+        self.assertEqual(configured["model"], "gpt-image-2")
+        self.assertEqual(configured_precision["model"], "gpt-image-2")
+        self.assertEqual(explicit["model"], "gpt-image-2.5-sunburst")
+        self.assertEqual(automatic["model"], "gpt-image-2.5-flare")
+        self.assertEqual(precision["model"], "gpt-image-2.5-sunburst")
+
+    def test_user_agent_matches_package_version(self) -> None:
+        self.assertEqual(USER_AGENT, f"router-imagegen/{__version__}")
 
     def test_request_builders_do_not_expose_moderation(self) -> None:
         client = self.client()

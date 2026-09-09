@@ -8,7 +8,10 @@ from PIL import Image
 
 from router_imagegen.prompting import augment_prompt
 from router_imagegen.validation import (
+    DEFAULT_EDIT_MODEL,
+    DEFAULT_GENERATE_MODEL,
     normalize_output_format,
+    resolve_image_model,
     validate_input_images,
     validate_request_options,
     validate_size,
@@ -16,6 +19,49 @@ from router_imagegen.validation import (
 
 
 class ValidationTests(unittest.TestCase):
+    def test_auto_model_routes_by_operation(self) -> None:
+        self.assertEqual(resolve_image_model("generate"), DEFAULT_GENERATE_MODEL)
+        self.assertEqual(resolve_image_model("edit"), DEFAULT_EDIT_MODEL)
+        self.assertEqual(
+            resolve_image_model("generate", model_profile="precision"),
+            DEFAULT_EDIT_MODEL,
+        )
+        self.assertEqual(
+            resolve_image_model("edit", model_profile="speed"),
+            DEFAULT_GENERATE_MODEL,
+        )
+
+    def test_model_selection_honors_explicit_and_configured_overrides(self) -> None:
+        self.assertEqual(
+            resolve_image_model(
+                "generate",
+                configured_model="gpt-image-2",
+                model_profile="precision",
+            ),
+            "gpt-image-2",
+        )
+        self.assertEqual(
+            resolve_image_model(
+                "edit",
+                requested_model="gpt-image-1.5",
+                configured_model="gpt-image-2",
+            ),
+            "gpt-image-1.5",
+        )
+        self.assertEqual(
+            resolve_image_model(
+                "generate",
+                requested_model="auto",
+                configured_model="gpt-image-2",
+                model_profile="precision",
+            ),
+            DEFAULT_EDIT_MODEL,
+        )
+        with self.assertRaisesRegex(ValueError, "model_profile"):
+            resolve_image_model("generate", model_profile="unknown")
+        with self.assertRaisesRegex(ValueError, "model_profile"):
+            resolve_image_model("generate", model_profile=[])  # type: ignore[arg-type]
+
     def test_normalizes_jpg(self) -> None:
         self.assertEqual(normalize_output_format("jpg"), "jpeg")
 
@@ -28,22 +74,21 @@ class ValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "multiples of 16"):
             validate_size("1025x1024", "gpt-image-2")
 
-    def test_rejects_gpt_image_2_transparency(self) -> None:
-        with self.assertRaisesRegex(ValueError, "does not support"):
-            validate_request_options(
-                model="gpt-image-2",
-                n=1,
-                size="1024x1024",
-                quality="medium",
-                background="transparent",
-                output_format="png",
-                output_compression=None,
-            )
+    def test_accepts_gpt_image_2_transparency_for_provider_validation(self) -> None:
+        validate_request_options(
+            model="gpt-image-2",
+            n=1,
+            size="1024x1024",
+            quality="medium",
+            background="transparent",
+            output_format="png",
+            output_compression=None,
+        )
 
     def test_snapshot_model_uses_gpt_image_2_rules(self) -> None:
         snapshot = "gpt-image-2-2026-04-21"
         validate_size("2048x1152", snapshot)
-        with self.assertRaisesRegex(ValueError, "does not support"):
+        with self.assertRaisesRegex(ValueError, "always uses high input fidelity"):
             validate_request_options(
                 model=snapshot,
                 n=1,
@@ -52,7 +97,55 @@ class ValidationTests(unittest.TestCase):
                 background="transparent",
                 output_format="png",
                 output_compression=None,
+                input_fidelity="high",
             )
+
+    def test_gpt_image_2_5_supports_flexible_sizes_and_advanced_quality(self) -> None:
+        models = (
+            "gpt-image-2.5-flare",
+            "gpt-image-2.5-flare-2026-09-08",
+            "gpt-image-2.5-sunburst",
+            "gpt-image-2.5-sunburst-2026-09-08",
+        )
+        for model in models:
+            for quality in ("xhigh", "max"):
+                with self.subTest(model=model, quality=quality):
+                    validate_size("2048x1152", model)
+                    validate_request_options(
+                        model=model,
+                        n=1,
+                        size="2048x1152",
+                        quality=quality,
+                        background="transparent",
+                        output_format="webp",
+                        output_compression=90,
+                        input_fidelity="high",
+                    )
+
+    def test_advanced_quality_requires_gpt_image_2_5(self) -> None:
+        with self.assertRaisesRegex(ValueError, "require a GPT Image 2.5"):
+            validate_request_options(
+                model="gpt-image-2",
+                n=1,
+                size="1024x1024",
+                quality="max",
+                background=None,
+                output_format="png",
+                output_compression=None,
+            )
+
+    def test_advanced_quality_accepts_namespaced_and_provider_models(self) -> None:
+        for model in ("openai/gpt-image-2.5-flare", "provider-image-v3"):
+            with self.subTest(model=model):
+                validate_request_options(
+                    model=model,
+                    n=1,
+                    size="1024x1024",
+                    quality="max",
+                    background=None,
+                    output_format="png",
+                    output_compression=None,
+                )
 
     def test_rejects_non_integer_variant_count_cleanly(self) -> None:
         with self.assertRaisesRegex(ValueError, "n must be an integer"):
@@ -153,6 +246,7 @@ class PromptingTests(unittest.TestCase):
                 "lighting": "soft window light",
                 "text": "CAT",
             },
+            enabled=True,
         )
         self.assertEqual(
             prompt,
@@ -162,8 +256,13 @@ class PromptingTests(unittest.TestCase):
             'Text (verbatim): "CAT"',
         )
 
-    def test_no_augmentation_returns_original(self) -> None:
-        self.assertEqual(augment_prompt("  a cat  ", enabled=False), "a cat")
+    def test_augmentation_is_opt_in_and_preserves_internal_text(self) -> None:
+        prompt = "  第一行\n第二行  保留空格  "
+        self.assertEqual(augment_prompt(prompt), "第一行\n第二行  保留空格")
+        self.assertEqual(
+            augment_prompt(prompt, {"style": "watercolor"}, enabled=False),
+            "第一行\n第二行  保留空格",
+        )
 
 
 if __name__ == "__main__":

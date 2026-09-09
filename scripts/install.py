@@ -20,7 +20,7 @@ from types import ModuleType
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 INSTALLER_PATH = PROJECT_ROOT / "src" / "router_imagegen" / "installer.py"
-DEFAULT_MODEL = "gpt-image-2"
+DEFAULT_MODEL = "auto"
 
 
 def _venv_python() -> Path:
@@ -52,7 +52,7 @@ def _build_parser() -> argparse.ArgumentParser:
     install.add_argument(
         "--image-model",
         default=DEFAULT_MODEL,
-        help="image model passed to the MCP server (default: gpt-image-2)",
+        help="fixed image model or automatic routing (default: auto)",
     )
     commands.add_parser(
         "uninstall",

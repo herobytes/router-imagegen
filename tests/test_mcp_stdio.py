@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import json
 import os
 import sys
 import tempfile
@@ -53,12 +54,17 @@ class McpStdioTests(unittest.TestCase):
                     for name in ("generate_image", "edit_image"):
                         properties = tools[name].inputSchema.get("properties", {})
                         self.assertNotIn("moderation", properties)
+                        self.assertEqual(
+                            set(properties["model_profile"]["enum"]),
+                            {"auto", "speed", "precision"},
+                        )
                     result = await session.call_tool("get_image_capabilities", {})
                     self.assertFalse(result.isError)
                     text = "\n".join(
                         item.text for item in result.content if item.type == "text"
                     )
-                    self.assertIn("gpt-image-2", text)
+                    self.assertIn("gpt-image-2.5-flare", text)
+                    self.assertIn("gpt-image-2.5-sunburst", text)
                     self.assertIn("returns_inline_images", text)
                     self.assertIn("experimental_bearer_token", text)
                     self.assertNotIn("stdio-test-secret", text)
@@ -139,6 +145,9 @@ class McpStdioTests(unittest.TestCase):
             write_codex_config(codex_home, base_url=base_url)
             asyncio.run(exercise(codex_home, output_dir))
             self.assertEqual((Path(output_dir) / "cat.png").read_bytes(), PNG_BYTES)
+            request = json.loads(ImageApiHandler.received_bodies[0])
+            self.assertEqual(request["model"], "gpt-image-2.5-flare")
+            self.assertEqual(request["prompt"], "a cat")
 
     def test_invalid_output_parent_fails_before_http_request(self) -> None:
         async def exercise(codex_home: str, output_dir: str) -> None:

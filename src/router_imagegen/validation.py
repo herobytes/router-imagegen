@@ -12,9 +12,14 @@ from typing import Any
 from PIL import Image, UnidentifiedImageError
 
 
-DEFAULT_MODEL = "gpt-image-2"
+AUTO_MODEL = "auto"
+DEFAULT_MODEL = AUTO_MODEL
+DEFAULT_GENERATE_MODEL = "gpt-image-2.5-flare"
+DEFAULT_EDIT_MODEL = "gpt-image-2.5-sunburst"
+DEFAULT_MODEL_PROFILE = "auto"
 DEFAULT_SIZE = "auto"
 DEFAULT_QUALITY = "medium"
+DEFAULT_EDIT_QUALITY = "high"
 DEFAULT_OUTPUT_FORMAT = "png"
 DEFAULT_TIMEOUT = 360.0
 DEFAULT_MAX_ATTEMPTS = 1
@@ -29,7 +34,10 @@ GPT_IMAGE_2_MAX_EDGE = 3840
 GPT_IMAGE_2_MAX_RATIO = 3.0
 
 LEGACY_SIZES = {"1024x1024", "1536x1024", "1024x1536", "auto"}
-QUALITIES = {"low", "medium", "high", "auto"}
+BASE_QUALITIES = {"low", "medium", "high", "auto"}
+ADVANCED_QUALITIES = {"xhigh", "max"}
+QUALITIES = BASE_QUALITIES | ADVANCED_QUALITIES
+MODEL_PROFILES = {"auto", "speed", "precision"}
 BACKGROUNDS = {"transparent", "opaque", "auto"}
 OUTPUT_FORMATS = {"png", "jpeg", "webp"}
 INPUT_FIDELITIES = {"low", "high"}
@@ -61,8 +69,40 @@ def normalize_output_format(value: str | None) -> str:
     return normalized
 
 
+def resolve_image_model(
+    operation: str,
+    requested_model: str | None = None,
+    configured_model: str | None = None,
+    model_profile: str = DEFAULT_MODEL_PROFILE,
+) -> str:
+    """Resolve a concrete provider model without inspecting the prompt."""
+
+    if operation not in {"generate", "edit"}:
+        raise ValueError("operation must be generate or edit")
+    if not isinstance(model_profile, str) or model_profile not in MODEL_PROFILES:
+        raise ValueError("model_profile must be auto, speed, or precision")
+    selected = requested_model if requested_model is not None else configured_model
+    if selected is None:
+        selected = DEFAULT_MODEL
+    if not isinstance(selected, str) or not selected:
+        raise ValueError("model must be a non-empty string")
+    if selected != selected.strip():
+        raise ValueError("model must not contain surrounding whitespace")
+    if selected == AUTO_MODEL:
+        if model_profile == "speed":
+            return DEFAULT_GENERATE_MODEL
+        if model_profile == "precision":
+            return DEFAULT_EDIT_MODEL
+        return (
+            DEFAULT_GENERATE_MODEL
+            if operation == "generate"
+            else DEFAULT_EDIT_MODEL
+        )
+    return selected
+
+
 def validate_size(size: str, model: str) -> None:
-    if model.startswith("gpt-image-") and not is_gpt_image_2_model(model):
+    if model.startswith("gpt-image-") and not is_flexible_gpt_image_model(model):
         if size not in LEGACY_SIZES:
             raise ValueError(
                 "size must be 1024x1024, 1536x1024, 1024x1536, or auto "
@@ -70,7 +110,7 @@ def validate_size(size: str, model: str) -> None:
             )
         return
 
-    if not is_gpt_image_2_model(model):
+    if not is_flexible_gpt_image_model(model):
         if size == "auto" or re.fullmatch(r"[1-9][0-9]*x[1-9][0-9]*", size):
             return
         raise ValueError(
@@ -86,14 +126,16 @@ def validate_size(size: str, model: str) -> None:
     long_edge, short_edge = max(width, height), min(width, height)
     pixels = width * height
     if long_edge > GPT_IMAGE_2_MAX_EDGE:
-        raise ValueError("gpt-image-2 maximum edge is 3840px")
+        raise ValueError("flexible GPT Image maximum edge is 3840px")
     if width % 16 or height % 16:
-        raise ValueError("gpt-image-2 width and height must be multiples of 16px")
+        raise ValueError(
+            "flexible GPT Image width and height must be multiples of 16px"
+        )
     if long_edge / short_edge > GPT_IMAGE_2_MAX_RATIO:
-        raise ValueError("gpt-image-2 aspect ratio must not exceed 3:1")
+        raise ValueError("flexible GPT Image aspect ratio must not exceed 3:1")
     if not GPT_IMAGE_2_MIN_PIXELS <= pixels <= GPT_IMAGE_2_MAX_PIXELS:
         raise ValueError(
-            "gpt-image-2 total pixels must be between 655360 and 8294400"
+            "flexible GPT Image total pixels must be between 655360 and 8294400"
         )
 
 
@@ -128,7 +170,13 @@ def validate_request_options(
         raise ValueError("n must be between 1 and 10")
     validate_size(size, model)
     if quality not in QUALITIES:
-        raise ValueError("quality must be low, medium, high, or auto")
+        raise ValueError("quality must be low, medium, high, xhigh, max, or auto")
+    if (
+        quality in ADVANCED_QUALITIES
+        and image_model_basename(model).startswith("gpt-image-")
+        and not is_gpt_image_2_5_model(model)
+    ):
+        raise ValueError("quality xhigh and max require a GPT Image 2.5 model")
     if background is not None and background not in BACKGROUNDS:
         raise ValueError("background must be transparent, opaque, or auto")
     if output_compression is not None and not 0 <= output_compression <= 100:
@@ -139,21 +187,32 @@ def validate_request_options(
         raise ValueError("input_fidelity must be low or high")
     if background == "transparent" and output_format not in {"png", "webp"}:
         raise ValueError("transparent output requires png or webp")
-    if is_gpt_image_2_model(model):
-        if background == "transparent":
-            raise ValueError(
-                "gpt-image-2 does not support background=transparent; use a "
-                "selected provider model that supports transparency"
-            )
-        if input_fidelity is not None:
-            raise ValueError(
-                "gpt-image-2 always uses high input fidelity and does not accept "
-                "input_fidelity"
-            )
+    if is_gpt_image_2_model(model) and input_fidelity is not None:
+        raise ValueError(
+            "gpt-image-2 always uses high input fidelity and does not accept "
+            "input_fidelity"
+        )
 
 
 def is_gpt_image_2_model(model: str) -> bool:
-    return model == "gpt-image-2" or model.startswith("gpt-image-2-")
+    model_id = image_model_basename(model)
+    return model_id == "gpt-image-2" or model_id.startswith("gpt-image-2-")
+
+
+def is_gpt_image_2_5_model(model: str) -> bool:
+    model_id = image_model_basename(model)
+    aliases = ("gpt-image-2.5-flare", "gpt-image-2.5-sunburst")
+    return any(
+        model_id == alias or model_id.startswith(f"{alias}-") for alias in aliases
+    )
+
+
+def image_model_basename(model: str) -> str:
+    return model.rsplit("/", 1)[-1]
+
+
+def is_flexible_gpt_image_model(model: str) -> bool:
+    return is_gpt_image_2_model(model) or is_gpt_image_2_5_model(model)
 
 
 def validate_input_images(

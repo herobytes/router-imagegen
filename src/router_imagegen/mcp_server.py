@@ -8,7 +8,7 @@ import logging
 import os
 import warnings
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 warnings.filterwarnings(
     "ignore",
@@ -22,21 +22,30 @@ from mcp.types import CallToolResult, ImageContent, TextContent
 from .client import RouterImageClient, ImageResponse
 from .outputs import build_output_paths, prepare_output_paths, save_response, slugify
 from .validation import (
+    DEFAULT_EDIT_MODEL,
+    DEFAULT_EDIT_QUALITY,
+    DEFAULT_GENERATE_MODEL,
     DEFAULT_MODEL,
+    DEFAULT_MODEL_PROFILE,
     DEFAULT_OUTPUT_FORMAT,
     DEFAULT_QUALITY,
     DEFAULT_SIZE,
     compact_dict,
+    resolve_image_model,
 )
 
 
 SERVER_INSTRUCTIONS = (
     "Generate and edit bitmap images through the provider selected in the base Codex user "
-    "configuration. Prefer generate_image for new assets and edit_image when any supplied "
-    "image must be changed or preserved. Each successful call returns real MCP image "
-    "content and saves a non-destructive local copy. Describe every input image's role in "
-    "the prompt, repeat edit invariants, and use one call per distinct asset. Never "
-    "substitute the host's built-in image_gen for these tools."
+    "configuration. Pass the user's prompt unchanged except for surrounding whitespace; "
+    "do not translate, expand, summarize, or add inferred constraints. Prefer generate_image "
+    "for new assets and edit_image when any supplied image must be changed or preserved. "
+    "An omitted model honors ROUTER_IMAGE_MODEL; explicit auto uses automatic routing. "
+    "The local model_profile chooses auto, speed, or precision without entering the provider "
+    "payload. Auto generation uses GPT Image 2.5 Flare and auto editing uses Sunburst. "
+    "Each successful call returns real MCP image content and saves "
+    "a non-destructive local copy. Use one call per distinct asset and never substitute the "
+    "host's built-in image_gen for these tools."
 )
 MAX_INLINE_IMAGE_BYTES = 64 * 1024 * 1024
 
@@ -47,6 +56,7 @@ server = FastMCP("router-imagegen", instructions=SERVER_INSTRUCTIONS)
 def generate_image(
     prompt: str,
     model: str | None = None,
+    model_profile: Literal["auto", "speed", "precision"] = DEFAULT_MODEL_PROFILE,
     size: str = DEFAULT_SIZE,
     quality: str = DEFAULT_QUALITY,
     n: int = 1,
@@ -56,12 +66,12 @@ def generate_image(
     output_dir: str | None = None,
     filename: str | None = None,
 ) -> CallToolResult:
-    """Generate one or more variants of one prompt and return inline images.
+    """Generate variants while preserving the supplied prompt text.
 
-    Use n only for variants of the same prompt. Call the tool separately for distinct assets.
-    output_dir and filename are optional; existing files are versioned, never overwritten.
+    An omitted model honors the configured selection. With automatic selection, profile auto
+    or speed routes to Flare and precision routes to Sunburst. Use n only for variants of the
+    same prompt. Existing outputs are versioned, never overwritten.
     """
-    effective_model = model or os.getenv("ROUTER_IMAGE_MODEL", DEFAULT_MODEL)
     client = RouterImageClient()
     planned_paths = build_output_paths(
         count=n,
@@ -73,7 +83,8 @@ def generate_image(
     prepare_output_paths(planned_paths, conflict="version")
     response = client.generate(
         prompt=prompt,
-        model=effective_model,
+        model=model,
+        model_profile=model_profile,
         size=size,
         quality=quality,
         n=n,
@@ -98,8 +109,9 @@ def edit_image(
     images: list[str],
     mask: str | None = None,
     model: str | None = None,
+    model_profile: Literal["auto", "speed", "precision"] = DEFAULT_MODEL_PROFILE,
     size: str = DEFAULT_SIZE,
-    quality: str = DEFAULT_QUALITY,
+    quality: str = DEFAULT_EDIT_QUALITY,
     n: int = 1,
     background: str | None = None,
     output_format: str = DEFAULT_OUTPUT_FORMAT,
@@ -108,12 +120,12 @@ def edit_image(
     output_dir: str | None = None,
     filename: str | None = None,
 ) -> CallToolResult:
-    """Edit or composite one to sixteen local images and return inline images.
+    """Edit images while preserving the supplied prompt text.
 
-    List images in meaningful order and identify each image's role in prompt. If supplied,
-    mask applies to the first image. Existing outputs are versioned, never overwritten.
+    An omitted model honors the configured selection. Profile auto or precision routes to
+    Sunburst; speed routes to Flare. A supplied mask applies to the first image. Existing
+    outputs are versioned, never overwritten.
     """
-    effective_model = model or os.getenv("ROUTER_IMAGE_MODEL", DEFAULT_MODEL)
     client = RouterImageClient()
     first_stem = Path(images[0]).stem if images else "image"
     planned_paths = build_output_paths(
@@ -128,7 +140,8 @@ def edit_image(
         prompt=prompt,
         images=images,
         mask=mask,
-        model=effective_model,
+        model=model,
+        model_profile=model_profile,
         size=size,
         quality=quality,
         n=n,
@@ -152,15 +165,41 @@ def edit_image(
 def get_image_capabilities() -> dict[str, Any]:
     """Return supported operations and the active provider-backed defaults."""
     client = RouterImageClient()
+    configured_model = os.getenv("ROUTER_IMAGE_MODEL", DEFAULT_MODEL)
     return {
         "operations": ["generate_image", "edit_image"],
         "provider": client.provider_id,
         "base_url": client.base_url,
         "credential_configured": bool(client.api_key),
         "credential_source": client.api_key_source,
-        "default_model": os.getenv("ROUTER_IMAGE_MODEL", DEFAULT_MODEL),
+        "default_model": configured_model,
+        "effective_models": {
+            "generate": resolve_image_model(
+                "generate",
+                configured_model=configured_model,
+                model_profile=DEFAULT_MODEL_PROFILE,
+            ),
+            "edit": resolve_image_model(
+                "edit",
+                configured_model=configured_model,
+                model_profile=DEFAULT_MODEL_PROFILE,
+            ),
+        },
+        "model_profiles": {
+            "auto": {
+                "generate": DEFAULT_GENERATE_MODEL,
+                "edit": DEFAULT_EDIT_MODEL,
+            },
+            "speed": DEFAULT_GENERATE_MODEL,
+            "precision": DEFAULT_EDIT_MODEL,
+        },
         "default_size": DEFAULT_SIZE,
         "default_quality": DEFAULT_QUALITY,
+        "effective_qualities": {
+            "generate": DEFAULT_QUALITY,
+            "edit": DEFAULT_EDIT_QUALITY,
+        },
+        "qualities": ["low", "medium", "high", "xhigh", "max", "auto"],
         "formats": ["png", "jpeg", "webp"],
         "max_input_images": 16,
         "max_variants_per_call": 10,

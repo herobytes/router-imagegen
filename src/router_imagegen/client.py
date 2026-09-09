@@ -20,7 +20,8 @@ from typing import Any, Iterator
 from .codex_config import load_codex_provider_config
 from .validation import (
     DEFAULT_MAX_ATTEMPTS,
-    DEFAULT_MODEL,
+    DEFAULT_EDIT_QUALITY,
+    DEFAULT_MODEL_PROFILE,
     DEFAULT_OUTPUT_FORMAT,
     DEFAULT_QUALITY,
     DEFAULT_SIZE,
@@ -29,12 +30,13 @@ from .validation import (
     inspect_image_bytes,
     inspect_image_file,
     normalize_output_format,
+    resolve_image_model,
     validate_input_images,
     validate_request_options,
 )
 
 
-USER_AGENT = "router-imagegen/0.3.0"
+USER_AGENT = "router-imagegen/0.4.0"
 FILE_CHUNK_SIZE = 1024 * 1024
 MAX_RESPONSE_BODY_BYTES = 128 * 1024 * 1024
 MAX_ERROR_BODY_BYTES = 1024 * 1024
@@ -220,7 +222,8 @@ class RouterImageClient:
         self,
         *,
         prompt: str,
-        model: str = DEFAULT_MODEL,
+        model: str | None = None,
+        model_profile: str = DEFAULT_MODEL_PROFILE,
         n: int = 1,
         size: str = DEFAULT_SIZE,
         quality: str = DEFAULT_QUALITY,
@@ -228,6 +231,12 @@ class RouterImageClient:
         output_format: str = DEFAULT_OUTPUT_FORMAT,
         output_compression: int | None = None,
     ) -> dict[str, Any]:
+        model = resolve_image_model(
+            "generate",
+            requested_model=model,
+            configured_model=os.getenv("ROUTER_IMAGE_MODEL"),
+            model_profile=model_profile,
+        )
         prompt = prompt.strip()
         if not prompt:
             raise ValueError("prompt must not be empty")
@@ -272,15 +281,22 @@ class RouterImageClient:
         prompt: str,
         images: list[str | Path],
         mask: str | Path | None = None,
-        model: str = DEFAULT_MODEL,
+        model: str | None = None,
+        model_profile: str = DEFAULT_MODEL_PROFILE,
         n: int = 1,
         size: str = DEFAULT_SIZE,
-        quality: str = DEFAULT_QUALITY,
+        quality: str = DEFAULT_EDIT_QUALITY,
         background: str | None = None,
         output_format: str = DEFAULT_OUTPUT_FORMAT,
         output_compression: int | None = None,
         input_fidelity: str | None = None,
     ) -> tuple[MultipartBody, str, dict[str, Any]]:
+        model = resolve_image_model(
+            "edit",
+            requested_model=model,
+            configured_model=os.getenv("ROUTER_IMAGE_MODEL"),
+            model_profile=model_profile,
+        )
         prompt = prompt.strip()
         if not prompt:
             raise ValueError("prompt must not be empty")

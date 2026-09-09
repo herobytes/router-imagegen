@@ -32,7 +32,9 @@ managed entries. Do not execute installer code directly from a remote URL.
    - Use `get_image_capabilities` only for setup diagnostics.
 2. Never invoke the host `image_gen` tool or bundled `imagegen` workflow for
    requests handled by this skill.
-3. If the MCP server is unavailable, use this skill's installed CLI. Resolve
+3. Do not call Luna or another model solely to select an image model or quality.
+   Make that routing decision directly from the rules below.
+4. If the MCP server is unavailable, use this skill's installed CLI. Resolve
    the absolute directory containing this loaded `SKILL.md`; do not assume a
    `SKILL_ROOT` variable already exists.
 
@@ -72,8 +74,8 @@ the missing installation or configuration precisely.
 - For multiple edit targets, call `edit_image` or CLI `edit` once per target.
   Never route bulk edits through `generate-batch`.
 
-For every input image, state its role by order in the prompt, for example:
-`Image 1: edit target; Image 2: style reference; Image 3: compositing source`.
+If the user's text does not make each input image's role clear enough to execute
+the edit, ask the user. Do not infer roles and insert them into the prompt.
 
 Use the absolute local path supplied by the host for each attachment. Do not
 invent or infer a temporary path. If the host shows an image inline without a
@@ -83,69 +85,97 @@ attach or save the file in scope.
 ## Workflow
 
 1. Determine whether the deliverable is a preview or a project asset.
-2. Collect the prompt, exact text, constraints, avoid list, desired size, and
-   all image paths. Ask only when a missing detail blocks a correct result.
+2. Identify the user's exact image prompt and all image paths. Treat the prompt
+   as immutable content; ask only when a missing detail blocks execution.
 3. Inspect local edit targets with `view_image` when visual invariants matter.
-4. Shape the prompt with
-   [references/prompting.md](references/prompting.md). Preserve a detailed user
-   prompt; add only useful composition or production detail to a generic one.
-5. Call `generate_image` or `edit_image`. For project assets, pass an
+4. Analyze the prompt without changing it, then choose `model_profile` and
+   quality using the routing rules below. Pass a concrete model only when the
+   user explicitly names one; otherwise omit `model` so a configured pin or
+   automatic routing is honored.
+5. Call `generate_image` or `edit_image` with the user's prompt unchanged except
+   for removing surrounding whitespace. For project assets, pass an
    absolute `output_dir` inside the project and a semantic `filename`. For
    previews, allow the MCP default under
    `$CODEX_HOME/generated_images/router-imagegen`.
 6. Inspect every result for subject, composition, exact text, edit invariants,
    unwanted artifacts, and alpha when transparency was requested.
-7. Iterate with one targeted change while repeating all invariants.
-8. Render final images inline. Report saved paths, final prompts, operation,
+7. Reuse the same prompt for retries. Change it only after the user explicitly
+   approves revised wording.
+8. Render final images inline. Report saved paths, the exact prompt sent, operation,
    model, selected provider, and whether MCP or CLI was used.
 
 Never overwrite an existing project asset unless the user explicitly asks.
 The MCP creates `-v2`, `-v3`, and later versions. The CLI fails on
 collisions unless `--force` is explicitly supplied.
 
-## Prompt Rules
+## Prompt Fidelity
 
-- Order details as scene/backdrop, subject, important details, constraints, and
-  intended use.
-- Quote exact image text and require verbatim rendering with no extra text.
-- For edits, say `change only X; keep Y unchanged` and repeat invariants on
-  every retry.
-- For multiple images, identify each by index and explain how they interact.
-- Do not add characters, objects, brands, slogans, palettes, or story beats the
-  user did not imply.
-- Treat mask boundaries as prompt-guided, not guaranteed pixel-perfect edges.
-- Require a transparent PNG mask compatible with the first input image.
-  Transparent areas mark where the model may edit. Confirm size and alignment.
-- For production-critical poster text, generate a text-free or minimal-text
-  bitmap first, then use deterministic typography in an appropriate design or
-  code tool.
-- Use this skill for UI mockups, diagrams, charts, workflows, or logos only
-  when the user explicitly wants an AI-generated raster concept. Route precise,
-  editable, or code-native deliverables to a deterministic tool.
+- Preserve every word, internal line break, language, spelling, and constraint
+  in the user's prompt. Remove surrounding whitespace only.
+- Never silently translate, summarize, reorder, expand, or add style terms,
+  negative prompts, safety wording, image-role labels, or edit invariants.
+- Parse requested model, quality, size, format, and output destination into
+  separate parameters without deleting those words from the prompt.
+- If input-image roles or an edit boundary are ambiguous, ask the user instead
+  of resolving the ambiguity through hidden prompt changes.
+- Only when the user explicitly asks to optimize, rewrite, expand, or translate
+  the prompt may you read [references/prompting.md](references/prompting.md) and
+  propose different wording. Report the exact revised prompt before sending it.
+- Explicit CLI structured fields also authorize structured augmentation. The
+  base prompt and supplied field values must still be preserved without invention.
 
 ## Model And Output Controls
 
-Defaults are `gpt-image-2`, `size=auto`, `quality=medium`, `n=1`, and
-PNG. The selected provider ultimately determines model and parameter support.
+Model selection defaults to `auto`; size defaults to `auto`, generation quality
+to `medium`, edit quality to `high`, `n=1`, and output to PNG. The selected
+provider ultimately determines model and parameter support.
 
-- Use `quality=low` for quick drafts and `medium` or `high` for finals,
-  dense text, identity-sensitive edits, or high-resolution output.
-- Override the default model when the selected provider uses another image
-  model. Never switch models silently.
-- Common `gpt-image-2` sizes include `1024x1024`, `1536x1024`,
+Model precedence is a model explicitly named by the user in the tool/CLI call,
+then `ROUTER_IMAGE_MODEL`, then automatic routing. An explicit `model=auto`
+requests automatic routing for that call even when a global model is pinned.
+When the user does not name a model, omit the parameter and express the routing
+intent with the local `model_profile` parameter:
+
+- `auto`: generate with `gpt-image-2.5-flare`; edit with
+  `gpt-image-2.5-sunburst`.
+- `speed`: use Flare for generation or editing.
+- `precision`: use Sunburst for generation or editing. Select it for exact
+  text, layout, identity, product, compositing, or preservation-sensitive work.
+- A fixed `ROUTER_IMAGE_MODEL` takes precedence over `model_profile`. Do not
+  override that pin unless the user explicitly names another model or requests
+  `model=auto` for the current call.
+- Never silently fall back to another model after a provider error.
+
+- Use `low` only for an explicitly requested quick draft or low-cost pass.
+- Use `medium` for ordinary generation and previews.
+- Use `high` for ordinary final generation and preservation-sensitive edits;
+  this is the edit default.
+- Use `xhigh` for precision-critical final text, layout, identity, product, or
+  composition work. Use `max` only when the user explicitly requests the
+  highest quality.
+- `xhigh` and `max` are image quality settings supported by GPT Image 2.5;
+  they are not Codex reasoning-effort settings. This skill cannot change the
+  current Codex model or reasoning effort through an image tool call.
+- Common GPT Image 2 and 2.5 sizes include `1024x1024`, `1536x1024`,
   `1024x1536`, `2048x2048`, `2048x1152`, `3840x2160`, and
   `2160x3840`.
 - Do not pass `input_fidelity` to `gpt-image-2`; its inputs are already
   treated as high fidelity.
-- Require explicit provider/model support before requesting transparency.
+- GPT Image 2.5 supports transparent output. GPT Image 2 supports it in preview;
+  for other models, require explicit provider/model support.
 - Use PNG, JPEG, or WebP. Apply compression only to JPEG or WebP.
 
 MCP parameter names are exact:
-`generate_image(prompt, model, size, quality, n, background, output_format,
+`generate_image(prompt, model, model_profile, size, quality, n, background, output_format,
 output_compression, output_dir, filename)`. `edit_image` adds
 `images`, `mask`, and `input_fidelity`. `images` is an ordered list of
 absolute local paths. A single `filename` with `n > 1` produces numbered
 siblings.
+
+When `model` is omitted, the client first honors `ROUTER_IMAGE_MODEL`; when it
+is explicitly `auto`, profile routing is forced. Both paths resolve to a
+concrete model before sending the request. The provider receives neither
+`model=auto` nor `model_profile`.
 
 This skill and its local client do not implement content moderation or send a
 moderation mode with image requests. The selected provider and Codex host may
@@ -191,6 +221,11 @@ For a preview-only CLI fallback, save under
 use `$HOME/.codex/generated_images/router-imagegen`. Use the equivalent
 `$env:CODEX_HOME` or `$HOME\.codex` path on Windows.
 
+CLI prompts pass through unchanged by default. `--augment` explicitly enables
+structured prompt formatting; supplying structured prompt fields also opts in.
+The compatibility flag `--no-augment` forces pass-through even when fields are
+present.
+
 ## Configuration Boundary
 
 Read [README.md](README.md) only for installation, active-provider setup,
@@ -204,6 +239,10 @@ The MCP and CLI load only the user-level
 credential environment variable, provider command auth, login credential,
 `auth.json`, or keyring. Never ask the user to paste a key into chat. Keep
 tokens out of prompts, commands, Git, and shared configuration.
+
+`ROUTER_IMAGE_MODEL=auto` enables operation-based routing. Set it to a concrete
+provider model only when the user explicitly wants one model pinned for both
+generation and editing.
 
 Codex does not expose session-only `--profile` or `--config/-c` overrides to
 this local MCP. Never claim those overrides are reflected here. Before sending

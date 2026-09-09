@@ -1,4 +1,4 @@
-"""Structured prompt helpers matching the official image workflow."""
+"""Structured prompt helpers for explicit prompt-augmentation requests."""
 
 from __future__ import annotations
 
@@ -42,7 +42,7 @@ def augment_prompt(
     prompt: str,
     fields: Mapping[str, object] | None = None,
     *,
-    enabled: bool = True,
+    enabled: bool = False,
 ) -> str:
     prompt = prompt.strip()
     if not prompt:

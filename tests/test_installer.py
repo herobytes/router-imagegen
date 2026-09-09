@@ -60,7 +60,7 @@ class InstallerTests(unittest.TestCase):
         parsed = tomllib.loads(installed)
         self.assertEqual(
             parsed["mcp_servers"]["router_image"]["env"]["ROUTER_IMAGE_MODEL"],
-            "gpt-image-2",
+            "auto",
         )
         self.assertFalse(parsed["skills"]["config"][0]["enabled"])
         link = self.skill_root / "router-imagegen"
@@ -84,6 +84,34 @@ class InstallerTests(unittest.TestCase):
         )
         self.assertFalse(link.exists() or link.is_symlink())
         self.assertTrue(self.project_root.exists())
+
+    def test_default_install_replaces_a_pinned_model_with_auto_routing(self) -> None:
+        pinned = plan_install(
+            project_root=self.project_root,
+            config_path=self.config_path,
+            skill_root=self.skill_root,
+            builtin_skill_path=self.builtin_skill,
+            python_command=self.python_command,
+            image_model="gpt-image-2",
+        )
+        install(pinned)
+        pinned_config = tomllib.loads(
+            self.config_path.read_text(encoding="utf-8")
+        )
+        self.assertEqual(
+            pinned_config["mcp_servers"]["router_image"]["env"][
+                "ROUTER_IMAGE_MODEL"
+            ],
+            "gpt-image-2",
+        )
+        automatic = self.plan()
+        self.assertTrue(automatic.config_changed)
+        install(automatic)
+        parsed = tomllib.loads(self.config_path.read_text(encoding="utf-8"))
+        self.assertEqual(
+            parsed["mcp_servers"]["router_image"]["env"]["ROUTER_IMAGE_MODEL"],
+            "auto",
+        )
 
     def test_unmanaged_mcp_conflict_fails_closed(self) -> None:
         conflict = self.original_config + (

@@ -12,6 +12,9 @@ server 和命令行工具；图片请求直接发送到该 provider 的 Image AP
 - 一次请求生成多个变体，或通过 JSONL 批量生成
 - MCP 工具返回可在 Codex 中继续使用的本地图片
 - 从 `config.toml` 的顶层 `model_provider` 动态读取 provider，不绑定某一家服务
+- 自动路由 GPT Image 2.5：普通生成使用 Flare，精细生成和编辑使用 Sunburst
+- GPT Image 2.5 支持 `xhigh` 和 `max` 图片质量
+- 默认原样发送用户提示词，仅去除首尾空白
 - CLI 支持预览参数的 `--dry-run`，不会调用图片 API
 
 ## 系统要求
@@ -24,8 +27,11 @@ server 和命令行工具；图片请求直接发送到该 provider 的 Image AP
   - `POST /images/edits`
 - 成功响应包含 `data[].b64_json`。只返回远程 URL 的接口目前不兼容
 
-provider 的实际模型名称、尺寸、质量和透明背景能力由服务端决定。项目默认请求
-模型为 `gpt-image-2`，可以通过 `ROUTER_IMAGE_MODEL` 或命令行的 `--model` 覆盖。
+provider 的实际模型名称、尺寸、质量和透明背景能力由服务端决定。项目默认使用
+自动路由：生成选择 `gpt-image-2.5-flare`，编辑选择
+`gpt-image-2.5-sunburst`。`model_profile=speed` 固定偏向 Flare，
+`model_profile=precision` 固定偏向 Sunburst；图片质量是独立参数。可以通过
+`ROUTER_IMAGE_MODEL`、MCP 的 `model` 或命令行 `--model` 固定覆盖。
 
 ## 安装
 
@@ -91,11 +97,25 @@ experimental_bearer_token = "replace-with-your-provider-key"
 项目只读取选中 provider 的 `base_url` 和 `experimental_bearer_token`，不会从环境变量、
 `auth.json`、keyring 或登录凭据回退取 key。凭据不要提交到 Git。
 
-默认图片模型是 `gpt-image-2`。需要其他模型时，在安装命令中加入：
+默认 `--image-model auto`，按操作自动选择 Flare 或 Sunburst。需要让生成和编辑都
+固定使用同一模型时，在安装命令中加入：
 
 ```bash
 python3 scripts/install.py install --image-model your-image-model
 ```
+
+普通调用不传 `model`：先遵守安装时固定的模型，否则按 `model_profile` 路由。
+调用时显式传 `model=auto` 会为该次请求绕过固定模型并强制恢复 profile 路由。
+
+| `model_profile` | 生成 | 编辑 |
+| --- | --- | --- |
+| `auto` | Flare | Sunburst |
+| `speed` | Flare | Flare |
+| `precision` | Sunburst | Sunburst |
+
+`model_profile` 是本地路由参数，不会发送给 provider。具体 `model`、固定环境模型、
+profile 的优先级相互独立于 `quality`。生成默认质量为 `medium`，编辑默认质量为
+`high`；显式传入 `quality` 时始终使用用户选择。
 
 使用自定义 `CODEX_HOME` 时，应在启动 Codex 前设置它。
 
@@ -132,6 +152,9 @@ Codex 后，确认 `/mcp` 中存在 `router_image`，再调用 `get_image_capabi
 ```text
 生成一张 1024x1024 的灰色虎斑猫插画，窗边自然光，不要文字和水印。
 ```
+
+这段提示词会按原文发送，不会被 skill 或 CLI 静默翻译、扩写或增加负面词。模型、
+质量和输出设置通过独立请求参数传递。
 
 需要编辑时附上图片并说明保留项，例如：
 
@@ -184,9 +207,13 @@ MCP 提供三个工具：
   --concurrency 5
 ```
 
-CLI 也支持 `--prompt-file`、`--quality`、`--background`、`--output-format`、
+CLI 也支持 `--prompt-file`、`--model`、`--model-profile`、`--quality`、
+`--background`、`--output-format`、
 `--output-compression`、`--force`、`--timeout` 和 `--max-attempts`。完整参数可用
 `router-imagegen generate --help` 查看。
+
+CLI 默认原样发送提示词。`--augment` 显式启用结构化提示词；提供 `--style`、
+`--scene` 等结构字段也视为显式启用。`--no-augment` 可强制忽略结构字段并保持原文。
 
 Windows PowerShell 使用 `.\.venv\Scripts\router-imagegen.exe` 替换
 `.venv/bin/router-imagegen`，其余参数相同。
@@ -200,6 +227,12 @@ PowerShell 可将示例写成单行，或用反引号换行。
 - 编辑最多接收 16 张输入图；单次最多返回 10 张图片。
 - mask 必须是与第一张输入图尺寸匹配的透明 PNG。透明区域表示允许编辑的区域。
 - provider 可能不支持所有模型参数。遇到 400 时，先从默认尺寸、质量和背景参数开始。
+- GPT Image 2.5 Sunburst 和 Flare 支持 `low`、`medium`、`high`、`xhigh`、`max`
+  和 `auto`；较早的 GPT Image 模型不接受 `xhigh` 或 `max`。
+- `xhigh` 和 `max` 是图片质量，不是 Codex 思维强度。图片工具不会修改 Codex 当前
+  模型或 `model_reasoning_effort`，也不会额外调用 Luna 进行路由。
+- 本项目保证发往 provider 的提示词除首尾空白外不变；provider 内部行为不在项目控制范围内。
+- GPT Image 2 支持透明背景仍属于 preview；其他模型是否支持透明背景由 provider 决定。
 - 本项目不做提示词内容审核，也不向图片接口发送 moderation 档位；provider 和 Codex
   宿主仍可能按各自策略拒绝请求，此类拒绝不由本项目控制。
 - 本项目复刻的是图片请求、文件保存和 Codex skill 工作流；Codex 宿主的私有图片

@@ -30,7 +30,7 @@ except ModuleNotFoundError:  # pragma: no cover - only bare Python 3.10
     tomli = None  # type: ignore[assignment]
 
 
-DEFAULT_MODEL = "gpt-image-2"
+DEFAULT_MODEL = "auto"
 MCP_SERVER_ID = "router_image"
 SKILL_NAME = "router-imagegen"
 

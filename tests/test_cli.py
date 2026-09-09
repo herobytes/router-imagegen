@@ -28,7 +28,7 @@ class CliTests(unittest.TestCase):
         write_codex_config(self.codex_home.name, token="cli-test-secret")
         self.environment = mock.patch.dict(
             os.environ,
-            {"CODEX_HOME": self.codex_home.name},
+            {"CODEX_HOME": self.codex_home.name, "ROUTER_IMAGE_MODEL": "auto"},
         )
         self.environment.start()
 
@@ -49,6 +49,17 @@ class CliTests(unittest.TestCase):
         self.assertIn("edit", payload["operations"])
         self.assertTrue(payload["inline_mcp_images"])
         self.assertEqual(payload["provider"], "primary_router")
+        self.assertEqual(payload["default_model"], "auto")
+        self.assertEqual(
+            payload["effective_models"],
+            {
+                "generate": "gpt-image-2.5-flare",
+                "edit": "gpt-image-2.5-sunburst",
+            },
+        )
+        self.assertEqual(
+            payload["effective_qualities"], {"generate": "medium", "edit": "high"}
+        )
         self.assertNotIn("cli-test-secret", stdout)
 
     def test_generate_dry_run_uses_codex_provider_without_request(self) -> None:
@@ -68,7 +79,8 @@ class CliTests(unittest.TestCase):
         payload = json.loads(stdout)
         self.assertTrue(payload["endpoint"].endswith("/v1/images/generations"))
         self.assertEqual(payload["provider"], "primary_router")
-        self.assertEqual(payload["prompt"], "Primary request: a cat")
+        self.assertEqual(payload["model"], "gpt-image-2.5-flare")
+        self.assertEqual(payload["prompt"], "a cat")
         self.assertNotIn("moderation", payload)
         self.assertNotIn("cli-test-secret", stdout)
 
@@ -85,6 +97,26 @@ class CliTests(unittest.TestCase):
                 ]
             )
         self.assertEqual(raised.exception.code, 2)
+
+    def test_generate_routes_precision_profile_without_changing_prompt(self) -> None:
+        code, stdout, stderr = self.invoke(
+            [
+                "generate",
+                "--prompt",
+                "精细课程海报",
+                "--model-profile",
+                "precision",
+                "--quality",
+                "xhigh",
+                "--dry-run",
+            ]
+        )
+        self.assertEqual(code, 0, stderr)
+        payload = json.loads(stdout)
+        self.assertEqual(payload["model"], "gpt-image-2.5-sunburst")
+        self.assertEqual(payload["quality"], "xhigh")
+        self.assertEqual(payload["prompt"], "精细课程海报")
+        self.assertNotIn("model_profile", payload)
 
     def test_edit_dry_run_lists_inputs(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -103,7 +135,25 @@ class CliTests(unittest.TestCase):
                 ]
             )
         self.assertEqual(code, 0, stderr)
-        self.assertEqual(json.loads(stdout)["images"], [str(image)])
+        payload = json.loads(stdout)
+        self.assertEqual(payload["images"], [str(image)])
+        self.assertEqual(payload["model"], "gpt-image-2.5-sunburst")
+        self.assertEqual(payload["quality"], "high")
+        self.assertEqual(payload["prompt"], "change only the background")
+
+    def test_prompt_augmentation_requires_opt_in_or_explicit_fields(self) -> None:
+        cases = (
+            (["--augment"], "Primary request: a cat"),
+            (["--style", "watercolor"], "Primary request: a cat\nStyle/medium: watercolor"),
+            (["--no-augment", "--style", "watercolor"], "a cat"),
+        )
+        for arguments, expected in cases:
+            with self.subTest(arguments=arguments):
+                code, stdout, stderr = self.invoke(
+                    ["generate", "--prompt", "a cat", *arguments, "--dry-run"]
+                )
+                self.assertEqual(code, 0, stderr)
+                self.assertEqual(json.loads(stdout)["prompt"], expected)
 
     def test_batch_dry_run_supports_string_and_object_jobs(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -111,7 +161,7 @@ class CliTests(unittest.TestCase):
             jobs.write_text(
                 "a cat\n"
                 '{"prompt":"a dog","out":"dog.png","size":"1024x1024",'
-                '"moderation":"low"}\n',
+                '"moderation":"low","model_profile":"precision"}\n',
                 encoding="utf-8",
             )
             out_dir = Path(temporary) / "out"
@@ -130,7 +180,13 @@ class CliTests(unittest.TestCase):
         self.assertEqual(code, 0, stderr)
         self.assertEqual(stdout.count('"job"'), 2)
         self.assertIn("dog.png", stdout)
+        self.assertIn('"prompt": "a cat"', stdout)
+        self.assertIn('"prompt": "a dog"', stdout)
+        self.assertNotIn("Primary request", stdout)
+        self.assertIn("gpt-image-2.5-flare", stdout)
+        self.assertIn("gpt-image-2.5-sunburst", stdout)
         self.assertNotIn("moderation", stdout)
+        self.assertNotIn("model_profile", stdout)
 
     def test_invalid_size_returns_error(self) -> None:
         code, _stdout, stderr = self.invoke(
@@ -145,6 +201,7 @@ class CliTests(unittest.TestCase):
                 ('{"prompt":null}\n', "must contain a prompt"),
                 ('{"prompt":"cat","output_format":7}\n', "output_format must be a string"),
                 ('{"prompt":"cat","background":[]}\n', "background must be a string"),
+                ('{"prompt":"cat","model_profile":[]}\n', "model_profile"),
             ):
                 with self.subTest(content=content):
                     jobs = Path(temporary) / "jobs.jsonl"

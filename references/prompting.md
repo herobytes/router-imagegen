@@ -1,7 +1,11 @@
 # Prompting Reference
 
-Use this reference when a request needs structured prompt shaping, exact text,
-multiple references, identity preservation, or complex edits.
+Use this reference only when the user explicitly asks to optimize, rewrite,
+expand, or translate a prompt, or explicitly supplies structured CLI prompt
+fields. Never apply it silently to an ordinary generation or edit request.
+
+Before sending a revised prompt, show or report the exact wording. Do not infer
+new requirements, image roles, constraints, negative terms, or stylistic detail.
 
 ## Contents
 
@@ -15,7 +19,7 @@ multiple references, identity preservation, or complex edits.
 
 ## Shared schema
 
-Use only the lines that improve the request:
+Use only fields the user explicitly supplied or approved:
 
 ```text
 Use case: <taxonomy slug>
@@ -36,16 +40,17 @@ Avoid: <must not include>
 
 ## Specificity
 
-- Normalize an already detailed prompt without inventing requirements.
-- For a generic prompt, add only composition, intended-use, polish, or concrete
-  scene detail that materially helps.
+- Preserve the base prompt verbatim inside `Primary request`.
+- Do not add specificity to a generic prompt unless the user asks for it and
+  approves the proposed direction.
 - Do not invent characters, props, brands, slogans, palettes, or plot.
 - Use real camera, material, lighting, and texture language for photorealism.
 - Mention negative space only when later UI or copy actually needs it.
 
 ## Input image roles
 
-Do not assume every image is an edit target. Identify each input by order:
+Do not assume every image is an edit target. Use roles supplied or confirmed by
+the user, identifying each input by order:
 
 ```text
 Image 1: base image and edit target.
@@ -58,7 +63,8 @@ final crop. The edit workflow accepts up to sixteen inputs.
 
 ## Edit invariants
 
-State the requested change first, then lock everything else:
+When the user asks for prompt rewriting, preserve their requested change and
+only add invariants they explicitly supplied or approved:
 
 ```text
 Change only the background to a rainy evening street. Preserve the person's
@@ -66,7 +72,7 @@ identity, face, pose, clothing, crop, camera angle, foreground objects, and all
 other pixels as closely as possible. Add no text or logos.
 ```
 
-Repeat invariants on every iteration. Make one targeted change per retry.
+Do not change retry wording without explicit user approval.
 
 ## Text
 
