@@ -153,16 +153,17 @@ intent with the local `model_profile` parameter:
 - Use `xhigh` for precision-critical final text, layout, identity, product, or
   composition work. Use `max` only when the user explicitly requests the
   highest quality.
-- `xhigh` and `max` are image quality settings supported by GPT Image 2.5;
-  they are not Codex reasoning-effort settings. This skill cannot change the
+- `xhigh` and `max` are image quality settings; they are not Codex
+  reasoning-effort settings. This skill cannot change the
   current Codex model or reasoning effort through an image tool call.
-- Common GPT Image 2 and 2.5 sizes include `1024x1024`, `1536x1024`,
-  `1024x1536`, `2048x2048`, `2048x1152`, `3840x2160`, and
-  `2160x3840`.
-- Do not pass `input_fidelity` to `gpt-image-2`; its inputs are already
-  treated as high fidelity.
-- GPT Image 2.5 supports transparent output. GPT Image 2 supports it in preview;
-  for other models, require explicit provider/model support.
+- Common sizes include `1024x1024`, `1536x1024`, `1024x1536`, `2048x2048`,
+  `2048x1152`, `3840x2160`, and `2160x3840`.
+- The local client does not gate size, quality, or `input_fidelity` by model
+  name. Whatever model is configured is used as-is; the provider decides which
+  options it accepts. Report a provider rejection instead of retrying with
+  different settings silently.
+- Transparent output support is decided by the provider and model; pass
+  `background=transparent` when the user asks for it.
 - Use PNG, JPEG, or WebP. Apply compression only to JPEG or WebP.
 
 MCP parameter names are exact:

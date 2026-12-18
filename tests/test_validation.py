@@ -65,87 +65,39 @@ class ValidationTests(unittest.TestCase):
     def test_normalizes_jpg(self) -> None:
         self.assertEqual(normalize_output_format("jpg"), "jpeg")
 
-    def test_accepts_valid_gpt_image_2_sizes(self) -> None:
-        for size in ("auto", "1024x1024", "2048x1152", "3840x2160"):
+    def test_size_check_is_syntax_only(self) -> None:
+        for size in ("auto", "1024x1024", "1080x1920", "2048x1152", "8000x1000"):
             with self.subTest(size=size):
-                validate_size(size, "gpt-image-2")
+                validate_size(size)
+        for size in ("", "1024", "0x1024", "1024x", "1024*1024"):
+            with self.subTest(size=size):
+                with self.assertRaisesRegex(ValueError, "WIDTHxHEIGHT"):
+                    validate_size(size)
 
-    def test_rejects_non_multiple_of_16(self) -> None:
-        with self.assertRaisesRegex(ValueError, "multiples of 16"):
-            validate_size("1025x1024", "gpt-image-2")
-
-    def test_accepts_gpt_image_2_transparency_for_provider_validation(self) -> None:
-        validate_request_options(
-            model="gpt-image-2",
-            n=1,
-            size="1024x1024",
-            quality="medium",
-            background="transparent",
-            output_format="png",
-            output_compression=None,
-        )
-
-    def test_snapshot_model_uses_gpt_image_2_rules(self) -> None:
-        snapshot = "gpt-image-2-2026-04-21"
-        validate_size("2048x1152", snapshot)
-        with self.assertRaisesRegex(ValueError, "always uses high input fidelity"):
-            validate_request_options(
-                model=snapshot,
-                n=1,
-                size="1024x1024",
-                quality="medium",
-                background="transparent",
-                output_format="png",
-                output_compression=None,
-                input_fidelity="high",
-            )
-
-    def test_gpt_image_2_5_supports_flexible_sizes_and_advanced_quality(self) -> None:
+    def test_does_not_gate_options_by_model_name(self) -> None:
         models = (
-            "gpt-image-2.5-flare",
-            "gpt-image-2.5-flare-2026-09-08",
+            "gpt-image-1",
+            "gpt-image-2",
+            "gpt-image-2-2026-04-21",
             "gpt-image-2.5-sunburst",
-            "gpt-image-2.5-sunburst-2026-09-08",
+            "gpt-image-2.6-sunburst",
+            "gpt-image-2.6-flare-2026-11-04",
+            "openai/gpt-image-9",
+            "provider-image-v3",
         )
         for model in models:
             for quality in ("xhigh", "max"):
                 with self.subTest(model=model, quality=quality):
-                    validate_size("2048x1152", model)
                     validate_request_options(
                         model=model,
                         n=1,
-                        size="2048x1152",
+                        size="1080x1920",
                         quality=quality,
                         background="transparent",
                         output_format="webp",
                         output_compression=90,
                         input_fidelity="high",
                     )
-
-    def test_advanced_quality_requires_gpt_image_2_5(self) -> None:
-        with self.assertRaisesRegex(ValueError, "require a GPT Image 2.5"):
-            validate_request_options(
-                model="gpt-image-2",
-                n=1,
-                size="1024x1024",
-                quality="max",
-                background=None,
-                output_format="png",
-                output_compression=None,
-            )
-
-    def test_advanced_quality_accepts_namespaced_and_provider_models(self) -> None:
-        for model in ("openai/gpt-image-2.5-flare", "provider-image-v3"):
-            with self.subTest(model=model):
-                validate_request_options(
-                    model=model,
-                    n=1,
-                    size="1024x1024",
-                    quality="max",
-                    background=None,
-                    output_format="png",
-                    output_compression=None,
-                )
 
     def test_rejects_non_integer_variant_count_cleanly(self) -> None:
         with self.assertRaisesRegex(ValueError, "n must be an integer"):

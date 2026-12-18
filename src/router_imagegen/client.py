@@ -36,7 +36,7 @@ from .validation import (
 )
 
 
-USER_AGENT = "router-imagegen/0.4.0"
+USER_AGENT = "router-imagegen/0.5.0"
 FILE_CHUNK_SIZE = 1024 * 1024
 MAX_RESPONSE_BODY_BYTES = 128 * 1024 * 1024
 MAX_ERROR_BODY_BYTES = 1024 * 1024

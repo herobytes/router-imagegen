@@ -13,7 +13,7 @@ server 和命令行工具；图片请求直接发送到该 provider 的 Image AP
 - MCP 工具返回可在 Codex 中继续使用的本地图片
 - 从 `config.toml` 的顶层 `model_provider` 动态读取 provider，不绑定某一家服务
 - 自动路由 GPT Image 2.5：普通生成使用 Flare，精细生成和编辑使用 Sunburst
-- GPT Image 2.5 支持 `xhigh` 和 `max` 图片质量
+- 不按模型名限制参数：配置哪个模型就用哪个，尺寸、质量等是否支持由 provider 判断
 - 默认原样发送用户提示词，仅去除首尾空白
 - CLI 支持预览参数的 `--dry-run`，不会调用图片 API
 
@@ -227,8 +227,8 @@ PowerShell 可将示例写成单行，或用反引号换行。
 - 编辑最多接收 16 张输入图；单次最多返回 10 张图片。
 - mask 必须是与第一张输入图尺寸匹配的透明 PNG。透明区域表示允许编辑的区域。
 - provider 可能不支持所有模型参数。遇到 400 时，先从默认尺寸、质量和背景参数开始。
-- GPT Image 2.5 Sunburst 和 Flare 支持 `low`、`medium`、`high`、`xhigh`、`max`
-  和 `auto`；较早的 GPT Image 模型不接受 `xhigh` 或 `max`。
+- 本地只检查参数格式（例如尺寸必须是 `auto` 或 `宽x高`），不按模型名限制尺寸、
+  质量档或 `input_fidelity`。某个模型不支持的参数由 provider 返回错误。
 - `xhigh` 和 `max` 是图片质量，不是 Codex 思维强度。图片工具不会修改 Codex 当前
   模型或 `model_reasoning_effort`，也不会额外调用 Luna 进行路由。
 - 本项目保证发往 provider 的提示词除首尾空白外不变；provider 内部行为不在项目控制范围内。

@@ -3,4 +3,4 @@
 from .client import RouterImageClient, ImageGenerationError, ImageResponse
 
 __all__ = ["RouterImageClient", "ImageGenerationError", "ImageResponse"]
-__version__ = "0.4.0"
+__version__ = "0.5.0"

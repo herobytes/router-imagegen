@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-18
+
+### Changed
+
+- Removed all model-name-based validation. Size, quality (`xhigh`/`max`), and
+  `input_fidelity` are no longer restricted by hardcoded GPT Image versions, so
+  any configured model (for example GPT Image 2.6) is used as-is and the
+  provider decides which options it supports. Size is still checked for
+  `auto` or `WIDTHxHEIGHT` syntax.
+
 ## [0.4.0] - 2026-09-09
 
 ### Added

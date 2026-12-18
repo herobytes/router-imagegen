@@ -190,10 +190,10 @@ class CliTests(unittest.TestCase):
 
     def test_invalid_size_returns_error(self) -> None:
         code, _stdout, stderr = self.invoke(
-            ["generate", "--prompt", "a cat", "--size", "1025x1024", "--dry-run"]
+            ["generate", "--prompt", "a cat", "--size", "1024*1024", "--dry-run"]
         )
         self.assertEqual(code, 1)
-        self.assertIn("multiples of 16", stderr)
+        self.assertIn("WIDTHxHEIGHT", stderr)
 
     def test_batch_rejects_null_prompt_and_non_string_format(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
